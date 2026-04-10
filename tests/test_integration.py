@@ -1,0 +1,185 @@
+"""Integration tests: full pipeline flow with mocked external services."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from phantomatte.config import DEFAULT_COLOR_TARGETS
+from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
+from phantomatte.pipeline import RecolorExtractionPipeline
+from phantomatte.utils import slugify_filename
+
+
+# ---------- helpers ----------
+
+
+def _make_color_result(is_illustration: bool, color_name: str = "azul") -> ColorDetectionResult:
+    return ColorDetectionResult(
+        color_name=color_name,
+        model="test-model",
+        prompt="test-prompt",
+        tool_name="submit_predominant_color",
+        raw_arguments={"color_name": color_name, "is_graphic_illustration": is_illustration},
+        is_graphic_illustration=is_illustration,
+    )
+
+
+def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_illustration=False):
+    Image.new("RGB", (4, 4)).save(output_path)
+    return GeminiEditResult(
+        color_key=color_key,
+        color_hex=color_hex,
+        prompt=f"recolor prompt for {color_key}",
+        output_path=output_path,
+        model="test-model",
+    )
+
+
+def _pre_whiten_side_effect(image_path, output_path):
+    Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+    return output_path
+
+
+def _fit_side_effect(image_paths, save_dir, output_stem, **kwargs):
+    rgba = save_dir / f"{output_stem}_rgba.png"
+    alpha = save_dir / f"{output_stem}_alpha.png"
+    checker = save_dir / f"{output_stem}_checker.png"
+    blue = save_dir / f"{output_stem}_blue.png"
+    error = save_dir / f"{output_stem}_error.png"
+    for p in (rgba, alpha, checker, blue, error):
+        Image.new("RGBA", (4, 4)).save(p)
+    return FitOutputs(
+        rgba_path=rgba,
+        alpha_path=alpha,
+        checker_preview_path=checker,
+        blue_preview_path=blue,
+        fit_error_map_path=error,
+        estimated_backgrounds={},
+    )
+
+
+# ---------- fixtures ----------
+
+
+@pytest.fixture
+def pipeline(app_config):
+    return RecolorExtractionPipeline(app_config)
+
+
+@pytest.fixture
+def run_dir(tmp_path):
+    d = tmp_path / "run"
+    d.mkdir()
+    return d
+
+
+# ---------- integration tests ----------
+
+
+class TestNonIllustrationFullFlow:
+
+    def test_complete_manifest_and_outputs(self, pipeline, run_dir, sample_image_path, mocker):
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(False, "azul"),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit",
+            side_effect=_edit_side_effect,
+        )
+        mock_pre_whiten = mocker.patch.object(pipeline.image_editor, "pre_whiten")
+        mocker.patch("phantomatte.pipeline.fit_from_images", side_effect=_fit_side_effect)
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["status"] == "ok"
+        assert manifest["pre_whitening"] is None
+        assert len(manifest["gemini_results"]) == 4
+        assert "fit_outputs" in manifest
+        assert "final_outputs" in manifest
+
+        assert mock_edit.call_count == 4
+        for call in mock_edit.call_args_list:
+            kw = call.kwargs
+            assert "original" in str(kw["image_path"])
+            assert kw["predominant_color"] == "azul"
+            assert kw["is_illustration"] is False
+
+        mock_pre_whiten.assert_not_called()
+
+        assert Path(manifest["final_outputs"]["rgba"]).exists()
+        assert Path(manifest["final_outputs"]["alpha"]).exists()
+
+
+class TestIllustrationFullFlow:
+
+    def test_pre_whitening_and_branco_recolor(self, pipeline, run_dir, sample_image_path, mocker):
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(True, "vermelho"),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit",
+            side_effect=_edit_side_effect,
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten",
+            side_effect=_pre_whiten_side_effect,
+        )
+        mocker.patch("phantomatte.pipeline.fit_from_images", side_effect=_fit_side_effect)
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        pw_kw = mock_pw.call_args.kwargs
+        assert "original" in str(pw_kw["image_path"])
+        assert "pre_whitened" in str(pw_kw["output_path"])
+
+        assert mock_edit.call_count == 4
+        for call in mock_edit.call_args_list:
+            kw = call.kwargs
+            assert "pre_whitened" in str(kw["image_path"])
+            assert kw["predominant_color"] == "branco"
+            assert kw["is_illustration"] is True
+
+        assert manifest["pre_whitening"] is not None
+        assert "path" in manifest["pre_whitening"]
+        assert "prompt" in manifest["pre_whitening"]
+        assert manifest["pre_whitening"]["prompt"] == "change the background to white"
+
+        assert manifest["status"] == "ok"
+        assert len(manifest["gemini_results"]) == 4
+
+
+class TestMultiImageMixedRun:
+
+    def test_mixed_types_in_single_run(self, pipeline, app_config, mocker):
+        img_a = app_config.input_dir / "alpha.png"
+        img_b = app_config.input_dir / "beta.png"
+        Image.new("RGB", (4, 4), (200, 0, 0)).save(img_a)
+        Image.new("RGB", (4, 4), (0, 0, 200)).save(img_b)
+
+        detect_results = [
+            _make_color_result(True, "vermelho"),
+            _make_color_result(False, "azul"),
+        ]
+        mocker.patch.object(pipeline.color_detector, "detect", side_effect=detect_results)
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=_pre_whiten_side_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", side_effect=_fit_side_effect)
+
+        run_manifest = pipeline.run()
+
+        assert run_manifest["image_count"] == 2
+        assert len(run_manifest["images"]) == 2
+
+        first, second = run_manifest["images"]
+
+        assert first["status"] == "ok"
+        assert first["pre_whitening"] is not None
+        assert first["pre_whitening"]["prompt"] == "change the background to white"
+
+        assert second["status"] == "ok"
+        assert second["pre_whitening"] is None
