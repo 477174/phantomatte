@@ -72,16 +72,36 @@ class RecolorExtractionPipeline:
             color_result = self.color_detector.detect(copied_input, openai_dir)
             manifest["predominant_color"] = color_result.to_dict()
 
+            if color_result.is_graphic_illustration:
+                pre_whitened_path = gemini_dir / f"{slug}__pre_whitened.png"
+                self.image_editor.pre_whiten(
+                    image_path=copied_input,
+                    output_path=pre_whitened_path,
+                )
+                effective_input = pre_whitened_path
+                effective_color = "branco"
+                is_illustration = True
+                manifest["pre_whitening"] = {
+                    "path": str(pre_whitened_path),
+                    "prompt": "change the background to white",
+                }
+            else:
+                effective_input = copied_input
+                effective_color = color_result.color_name
+                is_illustration = False
+                manifest["pre_whitening"] = None
+
             recolor_paths: dict[str, Path] = {}
             gemini_results = []
             for color_key, color_hex in DEFAULT_COLOR_TARGETS:
                 output_path = gemini_dir / f"{slug}__{color_key}.png"
                 gemini_result = self.image_editor.edit(
-                    image_path=copied_input,
-                    predominant_color=color_result.color_name,
+                    image_path=effective_input,
+                    predominant_color=effective_color,
                     color_key=color_key,
                     color_hex=color_hex,
                     output_path=output_path,
+                    is_illustration=is_illustration,
                 )
                 recolor_paths[color_key] = output_path
                 gemini_results.append(gemini_result.to_dict())
