@@ -13,7 +13,9 @@ from .utils import mime_type_for, read_bytes, write_json
 
 DEVELOPER_PROMPT = (
     "Analise a imagem e me diga a cor predominante percebida por um humano, "
-    "classificando em cores simples. A cor predominante se dá pela cor em maior área da imagem."
+    "classificando em cores simples. A cor predominante se dá pela cor em maior área da imagem. "
+    "Também identifique se a imagem é uma ilustração gráfica (design, logo, ícone, arte vetorial, "
+    "ilustração flat) em vez de uma fotografia."
 )
 
 TOOL_NAME = "submit_predominant_color"
@@ -57,9 +59,13 @@ class OpenAIColorDetector:
                             "color_name": {
                                 "type": "string",
                                 "description": "O nome da cor predominante, em português, simples e curto",
-                            }
+                            },
+                            "is_graphic_illustration": {
+                                "type": "boolean",
+                                "description": "Indica se a imagem é uma ilustração gráfica (design, logo, ícone, arte vetorial) em vez de uma fotografia",
+                            },
                         },
-                        "required": ["color_name"],
+                        "required": ["color_name", "is_graphic_illustration"],
                         "additionalProperties": False,
                     },
                 }
@@ -78,9 +84,10 @@ class OpenAIColorDetector:
 
         raw_arguments = json.loads(function_call.arguments)
         color_name = str(raw_arguments["color_name"]).strip().lower()
+        is_graphic_illustration = bool(raw_arguments.get("is_graphic_illustration", False))
 
         tool_json_path = save_dir / "predominant_color_tool.json"
-        write_json(tool_json_path, {"color_name": color_name})
+        write_json(tool_json_path, {"color_name": color_name, "is_graphic_illustration": is_graphic_illustration})
 
         response_json_path = save_dir / "openai_response_summary.json"
         write_json(
@@ -102,5 +109,6 @@ class OpenAIColorDetector:
             prompt=DEVELOPER_PROMPT,
             tool_name=TOOL_NAME,
             raw_arguments=raw_arguments,
+            is_graphic_illustration=is_graphic_illustration,
             response_id=getattr(response, "id", None),
         )
