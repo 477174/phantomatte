@@ -1,0 +1,234 @@
+"""Regression tests: non-illustration code path produces identical behavior to pre-feature code."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from phantomatte.config import DEFAULT_COLOR_TARGETS
+from phantomatte.gemini_edit import GeminiImageEditor, PROMPT_TEMPLATE
+from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
+from phantomatte.pipeline import RecolorExtractionPipeline
+from phantomatte.utils import slugify_filename
+
+
+@pytest.fixture
+def pipeline(app_config):
+    return RecolorExtractionPipeline(app_config)
+
+
+@pytest.fixture
+def run_dir(tmp_path):
+    d = tmp_path / "run"
+    d.mkdir()
+    return d
+
+
+def _make_color_result(is_illustration: bool, color_name: str = "azul") -> ColorDetectionResult:
+    return ColorDetectionResult(
+        color_name=color_name,
+        model="test-model",
+        prompt="test-prompt",
+        tool_name="submit_predominant_color",
+        raw_arguments={"color_name": color_name, "is_graphic_illustration": is_illustration},
+        is_graphic_illustration=is_illustration,
+    )
+
+
+def _make_fit_outputs(fit_dir: Path, slug: str) -> FitOutputs:
+    rgba = fit_dir / f"{slug}_rgba.png"
+    alpha = fit_dir / f"{slug}_alpha.png"
+    checker = fit_dir / f"{slug}_checker.png"
+    blue = fit_dir / f"{slug}_blue.png"
+    error = fit_dir / f"{slug}_error.png"
+    for p in [rgba, alpha, checker, blue, error]:
+        Image.new("RGBA", (4, 4)).save(p)
+    return FitOutputs(
+        rgba_path=rgba,
+        alpha_path=alpha,
+        checker_preview_path=checker,
+        blue_preview_path=blue,
+        fit_error_map_path=error,
+        estimated_backgrounds={},
+    )
+
+
+def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_illustration=False):
+    Image.new("RGB", (4, 4)).save(output_path)
+    return GeminiEditResult(
+        color_key=color_key,
+        color_hex=color_hex,
+        prompt=f"test prompt for {color_key}",
+        output_path=output_path,
+        model="test-model",
+    )
+
+
+class TestPromptTemplateRegression:
+    """PROMPT_TEMPLATE value must remain unchanged from pre-feature code."""
+
+    def test_exact_value(self):
+        assert PROMPT_TEMPLATE == "Mude a {predominant_color} desse design para {current_color}. "
+
+    def test_format_placeholders_produce_expected_output(self):
+        result = PROMPT_TEMPLATE.format(
+            predominant_color="azul", current_color="light_gray (#d8d8d8)"
+        )
+        assert result == "Mude a azul desse design para light_gray (#d8d8d8). "
+
+
+class TestDefaultColorTargetsRegression:
+    """DEFAULT_COLOR_TARGETS tuple must remain unchanged."""
+
+    def test_exact_value_and_order(self):
+        assert DEFAULT_COLOR_TARGETS == (
+            ("light_gray", "#d8d8d8"),
+            ("dark_gray", "#2A2A2A"),
+            ("green", "#00b45a"),
+            ("pink", "#f26fb0"),
+        )
+
+
+class TestNonIllustrationEditCallSignature:
+    """Non-illustration path must call edit() with original image, detected color, is_illustration=False."""
+
+    def test_edit_receives_original_image_detected_color_no_illustration(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(False, "azul"),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(pipeline.image_editor, "pre_whiten")
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert mock_edit.call_count == len(DEFAULT_COLOR_TARGETS)
+        for call_obj in mock_edit.call_args_list:
+            _, kwargs = call_obj
+            assert "original" in str(kwargs["image_path"])
+            assert "pre_whitened" not in str(kwargs["image_path"])
+            assert kwargs["predominant_color"] == "azul"
+            assert kwargs["is_illustration"] is False
+
+
+class TestNonIllustrationManifest:
+    """Non-illustration manifest must have no truthy pre_whitening and standard keys."""
+
+    def test_no_truthy_pre_whitening_and_expected_keys(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(False),
+        )
+        mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(pipeline.image_editor, "pre_whiten")
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["pre_whitening"] is None
+        assert manifest["status"] == "ok"
+        for key in ("predominant_color", "gemini_results", "fit_outputs", "final_outputs"):
+            assert key in manifest, f"Expected key '{key}' in manifest"
+
+
+class TestFitFromImagesIdenticalParams:
+    """fit_from_images params (except image_paths values) must be identical for both paths."""
+
+    def test_non_image_params_match_between_paths(
+        self, app_config, sample_image_path, tmp_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+
+        pipeline_a = RecolorExtractionPipeline(app_config)
+        run_a = tmp_path / "run_a"
+        run_a.mkdir()
+        (run_a / slug / "fit").mkdir(parents=True)
+
+        mocker.patch.object(
+            pipeline_a.color_detector, "detect",
+            return_value=_make_color_result(False),
+        )
+        mocker.patch.object(
+            pipeline_a.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(pipeline_a.image_editor, "pre_whiten")
+        mock_fit_a = mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(run_a / slug / "fit", slug),
+        )
+        pipeline_a._process_single_image(sample_image_path, run_a)
+        kwargs_a = mock_fit_a.call_args[1]
+
+        pipeline_b = RecolorExtractionPipeline(app_config)
+        run_b = tmp_path / "run_b"
+        run_b.mkdir()
+        (run_b / slug / "fit").mkdir(parents=True)
+
+        def pw_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline_b.color_detector, "detect",
+            return_value=_make_color_result(True),
+        )
+        mocker.patch.object(
+            pipeline_b.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(
+            pipeline_b.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mock_fit_b = mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(run_b / slug / "fit", slug),
+        )
+        pipeline_b._process_single_image(sample_image_path, run_b)
+        kwargs_b = mock_fit_b.call_args[1]
+
+        assert kwargs_a["output_stem"] == kwargs_b["output_stem"]
+        assert kwargs_a["save_checker_preview"] == kwargs_b["save_checker_preview"]
+        assert kwargs_a["save_blue_preview"] == kwargs_b["save_blue_preview"]
+        assert kwargs_a["save_fit_error_map"] == kwargs_b["save_fit_error_map"]
+        assert set(kwargs_a["image_paths"].keys()) == set(kwargs_b["image_paths"].keys())
+
+
+class TestBuildPromptRegression:
+    """build_prompt() default (non-illustration) must use PROMPT_TEMPLATE."""
+
+    def test_non_illustration_uses_prompt_template(self, app_config):
+        editor = GeminiImageEditor(app_config)
+        result = editor.build_prompt("azul", "light_gray (#d8d8d8)")
+        expected = PROMPT_TEMPLATE.format(
+            predominant_color="azul", current_color="light_gray (#d8d8d8)"
+        )
+        assert result == expected
+
+    def test_non_illustration_differs_from_illustration(self, app_config):
+        editor = GeminiImageEditor(app_config)
+        non_ill = editor.build_prompt("azul", "light_gray (#d8d8d8)")
+        ill = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_illustration=True)
+        assert non_ill != ill
