@@ -8,6 +8,7 @@
 __pycache__/
 *.pyc
 *.pyo
+.coverage
 
 # Build artifacts
 *.egg-info/
