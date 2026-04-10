@@ -11,6 +11,7 @@ class ColorDetectionResult:
     prompt: str
     tool_name: str
     raw_arguments: dict
+    is_graphic_illustration: bool = False
     response_id: str | None = None
 
     def to_dict(self) -> dict:
