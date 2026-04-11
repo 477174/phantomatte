@@ -189,7 +189,7 @@ class TestPreWhitenBoundaryConditions:
             assert kwargs["is_design"] is True
         assert manifest["pre_whitening"] is not None
 
-    def test_empty_color_name_with_design_still_uses_branco(
+    def test_empty_color_name_non_design_still_uses_branco(
         self, pipeline, run_dir, sample_image_path, mocker
     ):
         slug = slugify_filename(sample_image_path)
