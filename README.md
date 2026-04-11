@@ -72,7 +72,7 @@ Required environment variables:
 
 Suggested models:
 
-- `OPENAI_MODEL_COLOR=gpt-4.1-nano`
+- `OPENAI_MODEL_COLOR=gpt-5-nano`
 - `GEMINI_MODEL_IMAGE_EDIT=gemini-3.1-flash-image-preview`
 
 ## Usage

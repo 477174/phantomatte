@@ -1,4 +1,4 @@
-"""Tests for pipeline graphic illustration branching logic."""
+"""Tests for pipeline graphic design branching logic."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -25,14 +25,14 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_illustration: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_illustration": is_illustration},
-        is_graphic_illustration=is_illustration,
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        is_graphic_design=is_design,
     )
 
 
@@ -54,7 +54,7 @@ def _make_fit_outputs(fit_dir: Path, slug: str) -> FitOutputs:
     )
 
 
-def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_illustration=False):
+def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_design=False):
     Image.new("RGB", (4, 4)).save(output_path)
     return GeminiEditResult(
         color_key=color_key,
@@ -65,7 +65,7 @@ def _edit_side_effect(image_path, predominant_color, color_key, color_hex, outpu
     )
 
 
-class TestNonIllustrationPath:
+class TestNonDesignPath:
     def test_pre_whiten_not_called(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)
         image_dir = run_dir / slug
@@ -98,10 +98,10 @@ class TestNonIllustrationPath:
         assert mock_edit.call_count == 4
         for call in mock_edit.call_args_list:
             assert call.kwargs.get("predominant_color", call.args[1] if len(call.args) > 1 else None) == "azul" or call[1].get("predominant_color") == "azul"
-            assert call.kwargs.get("is_illustration", False) is False
+            assert call.kwargs.get("is_design", False) is False
 
 
-class TestIllustrationPath:
+class TestGraphicDesignPath:
     def test_pre_whiten_called_with_correct_args(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)
         image_dir = run_dir / slug
@@ -126,7 +126,7 @@ class TestIllustrationPath:
         call_kwargs = mock_pw.call_args
         assert "pre_whitened" in str(call_kwargs)
 
-    def test_edit_uses_whitened_image_branco_and_illustration_flag(self, pipeline, run_dir, sample_image_path, mocker):
+    def test_edit_uses_whitened_image_branco_and_design_flag(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)
         image_dir = run_dir / slug
         fit_dir = image_dir / "fit"
@@ -149,7 +149,7 @@ class TestIllustrationPath:
         for call in mock_edit.call_args_list:
             _, kwargs = call
             assert kwargs["predominant_color"] == "branco"
-            assert kwargs["is_illustration"] is True
+            assert kwargs["is_design"] is True
             assert "pre_whitened" in str(kwargs["image_path"])
 
         assert manifest["pre_whitening"] is not None

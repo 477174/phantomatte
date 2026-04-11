@@ -5,52 +5,52 @@ from phantomatte.models import ColorDetectionResult
 class TestColorDetectionResult:
     """Tests for ColorDetectionResult dataclass."""
 
-    def test_color_detection_result_has_is_graphic_illustration_field(self):
-        """Test that is_graphic_illustration field exists and can be set to True."""
+    def test_color_detection_result_has_is_graphic_design_field(self):
+        """Test that is_graphic_design field exists and can be set to True."""
         result = ColorDetectionResult(
             color_name="azul",
-            model="gpt-4.1-nano",
+            model="gpt-5-nano",
             prompt="detect color",
             tool_name="submit_predominant_color",
             raw_arguments={},
-            is_graphic_illustration=True,
+            is_graphic_design=True,
         )
-        assert result.is_graphic_illustration is True
+        assert result.is_graphic_design is True
 
-    def test_color_detection_result_is_graphic_illustration_defaults_false(self):
-        """Test that is_graphic_illustration defaults to False when not provided."""
+    def test_color_detection_result_is_graphic_design_defaults_false(self):
+        """Test that is_graphic_design defaults to False when not provided."""
         result = ColorDetectionResult(
             color_name="azul",
-            model="gpt-4.1-nano",
+            model="gpt-5-nano",
             prompt="detect color",
             tool_name="submit_predominant_color",
             raw_arguments={},
         )
-        assert result.is_graphic_illustration is False
+        assert result.is_graphic_design is False
 
-    def test_color_detection_result_to_dict_includes_is_graphic_illustration(self):
-        """Test that to_dict() includes the is_graphic_illustration field."""
+    def test_color_detection_result_to_dict_includes_is_graphic_design(self):
+        """Test that to_dict() includes the is_graphic_design field."""
         result = ColorDetectionResult(
             color_name="azul",
-            model="gpt-4.1-nano",
+            model="gpt-5-nano",
             prompt="detect color",
             tool_name="submit_predominant_color",
             raw_arguments={},
-            is_graphic_illustration=True,
+            is_graphic_design=True,
         )
         result_dict = result.to_dict()
-        assert "is_graphic_illustration" in result_dict
-        assert result_dict["is_graphic_illustration"] is True
+        assert "is_graphic_design" in result_dict
+        assert result_dict["is_graphic_design"] is True
 
     def test_color_detection_result_backward_compatibility(self):
-        """Test backward compatibility: old code without is_graphic_illustration still works."""
+        """Test backward compatibility: old code without is_graphic_design still works."""
         result = ColorDetectionResult(
             color_name="azul",
-            model="gpt-4.1-nano",
+            model="gpt-5-nano",
             prompt="detect color",
             tool_name="submit_predominant_color",
             raw_arguments={},
         )
-        assert result.is_graphic_illustration is False
+        assert result.is_graphic_design is False
         result_dict = result.to_dict()
-        assert result_dict["is_graphic_illustration"] is False
+        assert result_dict["is_graphic_design"] is False

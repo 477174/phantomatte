@@ -65,7 +65,7 @@ def load_config(env_file: str | Path = ".env") -> AppConfig:
 
     return AppConfig(
         openai_api_key=openai_api_key,
-        openai_model_color=os.getenv("OPENAI_MODEL_COLOR", "gpt-4.1-nano").strip(),
+        openai_model_color=os.getenv("OPENAI_MODEL_COLOR", "gpt-5-nano").strip(),
         openai_image_detail=os.getenv("OPENAI_IMAGE_DETAIL", "high").strip(),
         openai_timeout_seconds=int(os.getenv("OPENAI_TIMEOUT_SECONDS", "120")),
         gemini_api_key=gemini_api_key,

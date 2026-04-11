@@ -14,7 +14,7 @@ PROMPT_TEMPLATE = (
     "Mude a {predominant_color} desse design para {current_color}. "
 )
 
-ILLUSTRATION_PROMPT_TEMPLATE = (
+DESIGN_PROMPT_TEMPLATE = (
     "Mude o background desse design de {predominant_color} para {current_color}. "
 )
 
@@ -30,9 +30,9 @@ class GeminiImageEditor:
         self,
         predominant_color: str,
         current_color: str,
-        is_illustration: bool = False,
+        is_design: bool = False,
     ) -> str:
-        template = ILLUSTRATION_PROMPT_TEMPLATE if is_illustration else PROMPT_TEMPLATE
+        template = DESIGN_PROMPT_TEMPLATE if is_design else PROMPT_TEMPLATE
         return template.format(
             predominant_color=predominant_color,
             current_color=current_color,
@@ -56,12 +56,12 @@ class GeminiImageEditor:
         color_key: str,
         color_hex: str,
         output_path: Path,
-        is_illustration: bool = False,
+        is_design: bool = False,
     ) -> GeminiEditResult:
         prompt = self.build_prompt(
             predominant_color,
             f"{color_key} ({color_hex})",
-            is_illustration=is_illustration,
+            is_design=is_design,
         )
         image = Image.open(image_path)
 

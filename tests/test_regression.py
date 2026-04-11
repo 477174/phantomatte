@@ -1,4 +1,4 @@
-"""Regression tests: non-illustration code path produces identical behavior to pre-feature code."""
+"""Regression tests: non-design code path produces identical behavior to pre-feature code."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -25,14 +25,14 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_illustration: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_illustration": is_illustration},
-        is_graphic_illustration=is_illustration,
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        is_graphic_design=is_design,
     )
 
 
@@ -54,7 +54,7 @@ def _make_fit_outputs(fit_dir: Path, slug: str) -> FitOutputs:
     )
 
 
-def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_illustration=False):
+def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_design=False):
     Image.new("RGB", (4, 4)).save(output_path)
     return GeminiEditResult(
         color_key=color_key,
@@ -90,10 +90,10 @@ class TestDefaultColorTargetsRegression:
         )
 
 
-class TestNonIllustrationEditCallSignature:
-    """Non-illustration path must call edit() with original image, detected color, is_illustration=False."""
+class TestNonDesignEditCallSignature:
+    """Non-design path must call edit() with original image, detected color, is_design=False."""
 
-    def test_edit_receives_original_image_detected_color_no_illustration(
+    def test_edit_receives_original_image_detected_color_no_design(
         self, pipeline, run_dir, sample_image_path, mocker
     ):
         slug = slugify_filename(sample_image_path)
@@ -121,11 +121,11 @@ class TestNonIllustrationEditCallSignature:
             assert "original" in str(kwargs["image_path"])
             assert "pre_whitened" not in str(kwargs["image_path"])
             assert kwargs["predominant_color"] == "azul"
-            assert kwargs["is_illustration"] is False
+            assert kwargs["is_design"] is False
 
 
-class TestNonIllustrationManifest:
-    """Non-illustration manifest must have no truthy pre_whitening and standard keys."""
+class TestNonDesignManifest:
+    """Non-design manifest must have no truthy pre_whitening and standard keys."""
 
     def test_no_truthy_pre_whitening_and_expected_keys(
         self, pipeline, run_dir, sample_image_path, mocker
@@ -217,9 +217,9 @@ class TestFitFromImagesIdenticalParams:
 
 
 class TestBuildPromptRegression:
-    """build_prompt() default (non-illustration) must use PROMPT_TEMPLATE."""
+    """build_prompt() default (non-design) must use PROMPT_TEMPLATE."""
 
-    def test_non_illustration_uses_prompt_template(self, app_config):
+    def test_non_design_uses_prompt_template(self, app_config):
         editor = GeminiImageEditor(app_config)
         result = editor.build_prompt("azul", "light_gray (#d8d8d8)")
         expected = PROMPT_TEMPLATE.format(
@@ -227,8 +227,8 @@ class TestBuildPromptRegression:
         )
         assert result == expected
 
-    def test_non_illustration_differs_from_illustration(self, app_config):
+    def test_non_design_differs_from_design(self, app_config):
         editor = GeminiImageEditor(app_config)
-        non_ill = editor.build_prompt("azul", "light_gray (#d8d8d8)")
-        ill = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_illustration=True)
-        assert non_ill != ill
+        non_design = editor.build_prompt("azul", "light_gray (#d8d8d8)")
+        design_prompt = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_design=True)
+        assert non_design != design_prompt

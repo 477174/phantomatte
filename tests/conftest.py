@@ -17,7 +17,7 @@ def app_config(tmp_path):
     
     return AppConfig(
         openai_api_key="test-openai-key",
-        openai_model_color="gpt-4.1-nano",
+        openai_model_color="gpt-5-nano",
         openai_image_detail="high",
         openai_timeout_seconds=10,
         gemini_api_key="test-gemini-key",

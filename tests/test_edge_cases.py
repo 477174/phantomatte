@@ -26,14 +26,14 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_illustration: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_illustration": is_illustration},
-        is_graphic_illustration=is_illustration,
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        is_graphic_design=is_design,
     )
 
 
@@ -55,7 +55,7 @@ def _make_fit_outputs(fit_dir: Path, slug: str) -> FitOutputs:
     )
 
 
-def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_illustration=False):
+def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_design=False):
     Image.new("RGB", (4, 4)).save(output_path)
     return GeminiEditResult(
         color_key=color_key,
@@ -151,8 +151,8 @@ class TestPreWhitenErrors:
         mock_fit.assert_not_called()
 
 
-class TestIllustrationBoundaryConditions:
-    """Edge cases for illustration path behavior."""
+class TestGraphicDesignBoundaryConditions:
+    """Edge cases for graphic design path behavior."""
 
     def test_branco_background_still_pre_whitens(
         self, pipeline, run_dir, sample_image_path, mocker
@@ -186,10 +186,10 @@ class TestIllustrationBoundaryConditions:
         for call_obj in mock_edit.call_args_list:
             _, kwargs = call_obj
             assert kwargs["predominant_color"] == "branco"
-            assert kwargs["is_illustration"] is True
+            assert kwargs["is_design"] is True
         assert manifest["pre_whitening"] is not None
 
-    def test_empty_color_name_with_illustration_still_uses_branco(
+    def test_empty_color_name_with_design_still_uses_branco(
         self, pipeline, run_dir, sample_image_path, mocker
     ):
         slug = slugify_filename(sample_image_path)
@@ -226,7 +226,7 @@ class TestIllustrationBoundaryConditions:
 class TestOpenAIParsingEdgeCases:
     """Edge cases for OpenAI response parsing at openai_color.py level."""
 
-    def test_missing_is_graphic_illustration_defaults_false(
+    def test_missing_is_graphic_design_defaults_false(
         self, app_config, sample_image_path, tmp_path, mocker
     ):
         detector = OpenAIColorDetector(app_config)
@@ -240,10 +240,10 @@ class TestOpenAIParsingEdgeCases:
 
         result = detector.detect(sample_image_path, save_dir)
 
-        assert result.is_graphic_illustration is False
+        assert result.is_graphic_design is False
         assert result.color_name == "azul"
 
-    def test_string_is_graphic_illustration_is_truthy(
+    def test_string_is_graphic_design_is_truthy(
         self, app_config, sample_image_path, tmp_path, mocker
     ):
         detector = OpenAIColorDetector(app_config)
@@ -252,7 +252,7 @@ class TestOpenAIParsingEdgeCases:
 
         mock_response = _mock_openai_response({
             "color_name": "azul",
-            "is_graphic_illustration": "true",
+            "is_graphic_design": "true",
         })
         mock_client = MagicMock()
         mock_client.responses.create.return_value = mock_response
@@ -260,4 +260,4 @@ class TestOpenAIParsingEdgeCases:
 
         result = detector.detect(sample_image_path, save_dir)
 
-        assert result.is_graphic_illustration is True
+        assert result.is_graphic_design is True

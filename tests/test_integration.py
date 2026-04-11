@@ -15,18 +15,18 @@ from phantomatte.utils import slugify_filename
 # ---------- helpers ----------
 
 
-def _make_color_result(is_illustration: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_illustration": is_illustration},
-        is_graphic_illustration=is_illustration,
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        is_graphic_design=is_design,
     )
 
 
-def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_illustration=False):
+def _edit_side_effect(image_path, predominant_color, color_key, color_hex, output_path, is_design=False):
     Image.new("RGB", (4, 4)).save(output_path)
     return GeminiEditResult(
         color_key=color_key,
@@ -78,7 +78,7 @@ def run_dir(tmp_path):
 # ---------- integration tests ----------
 
 
-class TestNonIllustrationFullFlow:
+class TestNonDesignFullFlow:
 
     def test_complete_manifest_and_outputs(self, pipeline, run_dir, sample_image_path, mocker):
         mocker.patch.object(
@@ -105,7 +105,7 @@ class TestNonIllustrationFullFlow:
             kw = call.kwargs
             assert "original" in str(kw["image_path"])
             assert kw["predominant_color"] == "azul"
-            assert kw["is_illustration"] is False
+            assert kw["is_design"] is False
 
         mock_pre_whiten.assert_not_called()
 
@@ -113,7 +113,7 @@ class TestNonIllustrationFullFlow:
         assert Path(manifest["final_outputs"]["alpha"]).exists()
 
 
-class TestIllustrationFullFlow:
+class TestGraphicDesignFullFlow:
 
     def test_pre_whitening_and_branco_recolor(self, pipeline, run_dir, sample_image_path, mocker):
         mocker.patch.object(
@@ -142,7 +142,7 @@ class TestIllustrationFullFlow:
             kw = call.kwargs
             assert "pre_whitened" in str(kw["image_path"])
             assert kw["predominant_color"] == "branco"
-            assert kw["is_illustration"] is True
+            assert kw["is_design"] is True
 
         assert manifest["pre_whitening"] is not None
         assert "path" in manifest["pre_whitening"]

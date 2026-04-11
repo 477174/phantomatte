@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from phantomatte.gemini_edit import (
-    ILLUSTRATION_PROMPT_TEMPLATE,
+    DESIGN_PROMPT_TEMPLATE,
     PRE_WHITEN_PROMPT,
     PROMPT_TEMPLATE,
     GeminiImageEditor,
@@ -35,8 +35,8 @@ class TestConstants:
     def test_prompt_template_unchanged(self) -> None:
         assert PROMPT_TEMPLATE == "Mude a {predominant_color} desse design para {current_color}. "
 
-    def test_illustration_prompt_template_exists(self) -> None:
-        assert ILLUSTRATION_PROMPT_TEMPLATE == (
+    def test_design_prompt_template_exists(self) -> None:
+        assert DESIGN_PROMPT_TEMPLATE == (
             "Mude o background desse design de {predominant_color} para {current_color}. "
         )
 
@@ -50,19 +50,19 @@ class TestBuildPrompt:
         result = editor.build_prompt("azul", "light_gray (#d8d8d8)")
         assert result.startswith("Mude a azul")
 
-    def test_build_prompt_illustration_uses_illustration_template(self, app_config) -> None:
+    def test_build_prompt_design_uses_design_template(self, app_config) -> None:
         editor = _make_editor(app_config)
-        result = editor.build_prompt("branco", "light_gray (#d8d8d8)", is_illustration=True)
+        result = editor.build_prompt("branco", "light_gray (#d8d8d8)", is_design=True)
         assert result.startswith("Mude o background desse design de branco")
 
-    def test_build_prompt_is_illustration_false_explicit(self, app_config) -> None:
+    def test_build_prompt_is_design_false_explicit(self, app_config) -> None:
         editor = _make_editor(app_config)
-        result = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_illustration=False)
+        result = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_design=False)
         assert result.startswith("Mude a azul")
 
 
-class TestEditIsIllustration:
-    def test_edit_passes_is_illustration_to_build_prompt(
+class TestEditIsDesign:
+    def test_edit_passes_is_design_to_build_prompt(
         self, app_config, sample_image_path, tmp_path
     ) -> None:
         editor = _make_editor(app_config)
@@ -75,13 +75,13 @@ class TestEditIsIllustration:
                 color_key="light_gray",
                 color_hex="#d8d8d8",
                 output_path=tmp_path / "out.png",
-                is_illustration=True,
+                is_design=True,
             )
             spy.assert_called_once()
             _, kwargs = spy.call_args
-            assert kwargs.get("is_illustration") is True
+            assert kwargs.get("is_design") is True
 
-    def test_edit_default_is_illustration_false(
+    def test_edit_default_is_design_false(
         self, app_config, sample_image_path, tmp_path
     ) -> None:
         editor = _make_editor(app_config)
@@ -97,7 +97,7 @@ class TestEditIsIllustration:
             )
             spy.assert_called_once()
             _, kwargs = spy.call_args
-            assert kwargs.get("is_illustration") is False
+            assert kwargs.get("is_design") is False
 
 
 class TestPreWhiten:
