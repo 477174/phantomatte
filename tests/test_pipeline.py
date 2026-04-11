@@ -65,14 +65,16 @@ def _edit_side_effect(image_path, predominant_color, color_key, color_hex, outpu
     )
 
 
-class TestNonDesignPath:
+class TestDesignPath:
+    """When is_graphic_design=True (it IS a design), normal flow — no pre-whitening."""
+
     def test_pre_whiten_not_called(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)
         image_dir = run_dir / slug
         fit_dir = image_dir / "fit"
         fit_dir.mkdir(parents=True)
 
-        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(False))
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(True))
         mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
         mock_pre_whiten = mocker.patch.object(pipeline.image_editor, "pre_whiten")
         mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
@@ -88,7 +90,7 @@ class TestNonDesignPath:
         fit_dir = image_dir / "fit"
         fit_dir.mkdir(parents=True)
 
-        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(False, "azul"))
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(True, "azul"))
         mock_edit = mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
         mocker.patch.object(pipeline.image_editor, "pre_whiten")
         mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
@@ -101,7 +103,9 @@ class TestNonDesignPath:
             assert call.kwargs.get("is_design", False) is False
 
 
-class TestGraphicDesignPath:
+class TestNonDesignPath:
+    """When is_graphic_design=False (NOT a design, e.g. photo), pre-whiten flow."""
+
     def test_pre_whiten_called_with_correct_args(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)
         image_dir = run_dir / slug
@@ -115,7 +119,7 @@ class TestGraphicDesignPath:
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
-        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(True, "vermelho"))
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(False, "vermelho"))
         mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
         mock_pw = mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
         mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
@@ -138,7 +142,7 @@ class TestGraphicDesignPath:
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
-        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(True, "vermelho"))
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(False, "vermelho"))
         mock_edit = mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
         mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
         mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
@@ -161,7 +165,7 @@ class TestGraphicDesignPath:
         fit_dir = image_dir / "fit"
         fit_dir.mkdir(parents=True)
 
-        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(True))
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(False))
         mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=RuntimeError("Gemini did not return a pre-whitened image"))
         mock_edit = mocker.patch.object(pipeline.image_editor, "edit")
         mocker.patch("phantomatte.pipeline.fit_from_images")

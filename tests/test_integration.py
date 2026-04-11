@@ -78,12 +78,12 @@ def run_dir(tmp_path):
 # ---------- integration tests ----------
 
 
-class TestNonDesignFullFlow:
+class TestDesignFullFlow:
 
     def test_complete_manifest_and_outputs(self, pipeline, run_dir, sample_image_path, mocker):
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(False, "azul"),
+            return_value=_make_color_result(True, "azul"),
         )
         mock_edit = mocker.patch.object(
             pipeline.image_editor, "edit",
@@ -113,12 +113,12 @@ class TestNonDesignFullFlow:
         assert Path(manifest["final_outputs"]["alpha"]).exists()
 
 
-class TestGraphicDesignFullFlow:
+class TestNonDesignFullFlow:
 
     def test_pre_whitening_and_branco_recolor(self, pipeline, run_dir, sample_image_path, mocker):
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(True, "vermelho"),
+            return_value=_make_color_result(False, "vermelho"),
         )
         mock_edit = mocker.patch.object(
             pipeline.image_editor, "edit",
@@ -162,8 +162,8 @@ class TestMultiImageMixedRun:
         Image.new("RGB", (4, 4), (0, 0, 200)).save(img_b)
 
         detect_results = [
-            _make_color_result(True, "vermelho"),
-            _make_color_result(False, "azul"),
+            _make_color_result(False, "vermelho"),
+            _make_color_result(True, "azul"),
         ]
         mocker.patch.object(pipeline.color_detector, "detect", side_effect=detect_results)
         mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)

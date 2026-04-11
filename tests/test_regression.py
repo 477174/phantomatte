@@ -1,4 +1,4 @@
-"""Regression tests: non-design code path produces identical behavior to pre-feature code."""
+"""Regression tests: design path (normal flow) produces identical behavior to pre-feature code."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -90,8 +90,8 @@ class TestDefaultColorTargetsRegression:
         )
 
 
-class TestNonDesignEditCallSignature:
-    """Non-design path must call edit() with original image, detected color, is_design=False."""
+class TestDesignEditCallSignature:
+    """Design path must call edit() with original image, detected color, is_design=False."""
 
     def test_edit_receives_original_image_detected_color_no_design(
         self, pipeline, run_dir, sample_image_path, mocker
@@ -102,7 +102,7 @@ class TestNonDesignEditCallSignature:
 
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(False, "azul"),
+            return_value=_make_color_result(True, "azul"),
         )
         mock_edit = mocker.patch.object(
             pipeline.image_editor, "edit", side_effect=_edit_side_effect
@@ -124,8 +124,8 @@ class TestNonDesignEditCallSignature:
             assert kwargs["is_design"] is False
 
 
-class TestNonDesignManifest:
-    """Non-design manifest must have no truthy pre_whitening and standard keys."""
+class TestDesignManifest:
+    """Design path manifest must have no pre_whitening and standard keys."""
 
     def test_no_truthy_pre_whitening_and_expected_keys(
         self, pipeline, run_dir, sample_image_path, mocker
@@ -136,7 +136,7 @@ class TestNonDesignManifest:
 
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(False),
+            return_value=_make_color_result(True),
         )
         mocker.patch.object(
             pipeline.image_editor, "edit", side_effect=_edit_side_effect
@@ -170,7 +170,7 @@ class TestFitFromImagesIdenticalParams:
 
         mocker.patch.object(
             pipeline_a.color_detector, "detect",
-            return_value=_make_color_result(False),
+            return_value=_make_color_result(True),
         )
         mocker.patch.object(
             pipeline_a.image_editor, "edit", side_effect=_edit_side_effect
@@ -194,7 +194,7 @@ class TestFitFromImagesIdenticalParams:
 
         mocker.patch.object(
             pipeline_b.color_detector, "detect",
-            return_value=_make_color_result(True),
+            return_value=_make_color_result(False),
         )
         mocker.patch.object(
             pipeline_b.image_editor, "edit", side_effect=_edit_side_effect

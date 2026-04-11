@@ -72,7 +72,7 @@ class RecolorExtractionPipeline:
             color_result = self.color_detector.detect(copied_input, openai_dir)
             manifest["predominant_color"] = color_result.to_dict()
 
-            if color_result.is_graphic_design:
+            if not color_result.is_graphic_design:
                 pre_whitened_path = gemini_dir / f"{slug}__pre_whitened.png"
                 self.image_editor.pre_whiten(
                     image_path=copied_input,

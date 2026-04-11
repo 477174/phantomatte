@@ -86,7 +86,7 @@ class TestPreWhitenErrors:
     ):
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(True),
+            return_value=_make_color_result(False),
         )
         mocker.patch.object(
             pipeline.image_editor, "pre_whiten",
@@ -114,7 +114,7 @@ class TestPreWhitenErrors:
 
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(True),
+            return_value=_make_color_result(False),
         )
         mocker.patch.object(
             pipeline.image_editor, "pre_whiten", side_effect=pw_effect
@@ -136,7 +136,7 @@ class TestPreWhitenErrors:
     ):
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(True),
+            return_value=_make_color_result(False),
         )
         mocker.patch.object(
             pipeline.image_editor, "pre_whiten",
@@ -151,8 +151,8 @@ class TestPreWhitenErrors:
         mock_fit.assert_not_called()
 
 
-class TestGraphicDesignBoundaryConditions:
-    """Edge cases for graphic design path behavior."""
+class TestPreWhitenBoundaryConditions:
+    """Edge cases for pre-whiten path boundary conditions."""
 
     def test_branco_background_still_pre_whitens(
         self, pipeline, run_dir, sample_image_path, mocker
@@ -167,7 +167,7 @@ class TestGraphicDesignBoundaryConditions:
 
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(True, "branco"),
+            return_value=_make_color_result(False, "branco"),
         )
         mock_edit = mocker.patch.object(
             pipeline.image_editor, "edit", side_effect=_edit_side_effect
@@ -202,7 +202,7 @@ class TestGraphicDesignBoundaryConditions:
 
         mocker.patch.object(
             pipeline.color_detector, "detect",
-            return_value=_make_color_result(True, ""),
+            return_value=_make_color_result(False, ""),
         )
         mock_edit = mocker.patch.object(
             pipeline.image_editor, "edit", side_effect=_edit_side_effect
