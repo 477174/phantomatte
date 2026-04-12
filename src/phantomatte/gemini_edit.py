@@ -11,14 +11,19 @@ from .models import GeminiEditResult
 
 
 PROMPT_TEMPLATE = (
-    "Mude a {predominant_color} desse design para {current_color}. "
+    "Adapt the design to make the predominant color be {current_color} instead of {predominant_color}. "
+    "Do not distort the design, keep the same shapes and details, only change the colors. "
 )
 
 DESIGN_PROMPT_TEMPLATE = (
-    "Mude o background desse design de {predominant_color} para {current_color}. "
+    "Change the background to {current_color} opaque. "
 )
 
-PRE_WHITEN_PROMPT = "change the background to white"
+PRE_WHITEN_PROMPT = (
+    "remove the background and let a png checkered background remain, "
+    "consider making it realistic for objects that aren't totally opaque or translucid, "
+    "be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. "
+)
 
 
 class GeminiImageEditor:
@@ -60,7 +65,7 @@ class GeminiImageEditor:
     ) -> GeminiEditResult:
         prompt = self.build_prompt(
             predominant_color,
-            f"{color_key} ({color_hex})",
+            f"{color_hex}",
             is_design=is_design,
         )
         image = Image.open(image_path)

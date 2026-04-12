@@ -12,10 +12,11 @@ from .utils import mime_type_for, read_bytes, write_json
 
 
 DEVELOPER_PROMPT = (
-    "Analise a imagem e me diga a cor predominante percebida por um humano, "
+    "Analyze the image and tell me the predominant color perceived by a human, "
     "classificando em cores simples. A cor predominante se dá pela cor em maior área da imagem. "
-    "Defina essa cor na variável 'color_name'. "
-    "Defina com valor booleano a variável 'is_graphic_design' se a imagem for uma design gráfico ou não."
+    "classifying the predominant color in simple color names. The predominant color is the one that occupies the largest area of the image. "
+    "Define this color in the variable 'color_name'. "
+    "Define with a boolean value the variable 'is_graphic_design' if the image is a graphic design or not. "
 )
 
 TOOL_NAME = "submit_predominant_color"
@@ -51,26 +52,26 @@ class OpenAIColorDetector:
                 {
                     "type": "function",
                     "name": TOOL_NAME,
-                    "description": "Retorne a cor predominante simples para a imagem.",
+                    "description": "Return the predominant color in the image and if it's a graphic design or not",
                     "strict": True,
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "justificative_for_color_name": {
                                 "type": "string",
-                                "description": "Uma justificativa curta explicando por que a cor foi classificada como predominante",
+                                "description": "A short justificative explaining why the color was classified as predominant",
                             },
                             "color_name": {
                                 "type": "string",
-                                "description": "O nome da cor predominante, em português, simples e curto",
+                                "description": "The name of the predominant color, in English, simple and short",
                             },
                             "justificative_for_is_graphic_design": {
                                 "type": "string",
-                                "description": "Uma justificativa curta explicando por que a imagem foi classificada como design gráfico ou não",
+                                "description": "A short justificative explaining why the image was classified as a graphic design or not",
                             },
                             "is_graphic_design": {
                                 "type": "boolean",
-                                "description": "Indica se a imagem é uma design gráfico ou não",
+                                "description": "Indicates if the image is a graphic design or not",
                             },
                         },
                         "required": ["justificative_for_color_name", "color_name", "is_graphic_design", "justificative_for_is_graphic_design"],
