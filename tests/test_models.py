@@ -54,3 +54,52 @@ class TestColorDetectionResult:
         assert result.is_graphic_design is False
         result_dict = result.to_dict()
         assert result_dict["is_graphic_design"] is False
+
+    def test_color_detection_result_has_is_background_a_solid_color_field(self):
+        """Test that is_background_a_solid_color field exists and can be set to True."""
+        result = ColorDetectionResult(
+            color_name="azul",
+            model="gpt-5-nano",
+            prompt="detect color",
+            tool_name="submit_predominant_color",
+            raw_arguments={},
+            is_background_a_solid_color=True,
+        )
+        assert result.is_background_a_solid_color is True
+
+    def test_color_detection_result_is_background_a_solid_color_defaults_false(self):
+        """Test that is_background_a_solid_color defaults to False when not provided."""
+        result = ColorDetectionResult(
+            color_name="azul",
+            model="gpt-5-nano",
+            prompt="detect color",
+            tool_name="submit_predominant_color",
+            raw_arguments={},
+        )
+        assert result.is_background_a_solid_color is False
+
+    def test_color_detection_result_to_dict_includes_is_background_a_solid_color(self):
+        """Test that to_dict() includes the is_background_a_solid_color field."""
+        result = ColorDetectionResult(
+            color_name="azul",
+            model="gpt-5-nano",
+            prompt="detect color",
+            tool_name="submit_predominant_color",
+            raw_arguments={},
+            is_background_a_solid_color=True,
+        )
+        result_dict = result.to_dict()
+        assert "is_background_a_solid_color" in result_dict
+        assert result_dict["is_background_a_solid_color"] is True
+
+    def test_color_detection_result_backward_compatibility_with_solid_color(self):
+        """Test backward compatibility: old code without is_background_a_solid_color still works."""
+        result = ColorDetectionResult(
+            color_name="azul",
+            model="gpt-5-nano",
+            prompt="detect color",
+            tool_name="submit_predominant_color",
+            raw_arguments={},
+        )
+        assert result.is_graphic_design is False
+        assert result.is_background_a_solid_color is False
