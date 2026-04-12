@@ -25,7 +25,7 @@ class MockResponse:
 
 class TestDeveloperPrompt:
     def test_includes_design_context(self) -> None:
-        assert "design gráfico" in DEVELOPER_PROMPT
+        assert "graphic design" in DEVELOPER_PROMPT
 
     def test_preserves_original_color_instruction(self) -> None:
         assert "cor predominante" in DEVELOPER_PROMPT

@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from phantomatte.config import DEFAULT_COLOR_TARGETS
+from phantomatte.gemini_edit import PRE_WHITEN_PROMPT
 from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
 from phantomatte.pipeline import RecolorExtractionPipeline
 from phantomatte.utils import slugify_filename
@@ -157,7 +158,7 @@ class TestNonDesignPath:
             assert "pre_whitened" in str(kwargs["image_path"])
 
         assert manifest["pre_whitening"] is not None
-        assert manifest["pre_whitening"]["prompt"] == "change the background to white"
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
 
     def test_pre_whiten_failure_aborts_pipeline(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)

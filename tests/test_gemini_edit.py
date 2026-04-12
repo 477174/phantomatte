@@ -33,32 +33,37 @@ def _make_editor(app_config) -> GeminiImageEditor:
 
 class TestConstants:
     def test_prompt_template_unchanged(self) -> None:
-        assert PROMPT_TEMPLATE == "Mude a {predominant_color} desse design para {current_color}. "
-
-    def test_design_prompt_template_exists(self) -> None:
-        assert DESIGN_PROMPT_TEMPLATE == (
-            "Mude o background desse design de {predominant_color} para {current_color}. "
+        assert PROMPT_TEMPLATE == (
+            "Adapt the design to make the predominant color be {current_color} instead of {predominant_color}. "
+            "Do not distort the design, keep the same shapes and details, only change the colors. "
         )
 
+    def test_design_prompt_template_exists(self) -> None:
+        assert DESIGN_PROMPT_TEMPLATE == "Change the background to {current_color} opaque. "
+
     def test_pre_whiten_prompt_exists(self) -> None:
-        assert PRE_WHITEN_PROMPT == "change the background to white"
+        assert PRE_WHITEN_PROMPT == (
+            "remove the background and let a png checkered background remain, "
+            "consider making it realistic for objects that aren't totally opaque or translucid, "
+            "be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. "
+        )
 
 
 class TestBuildPrompt:
     def test_build_prompt_default_uses_standard_template(self, app_config) -> None:
         editor = _make_editor(app_config)
         result = editor.build_prompt("azul", "light_gray (#d8d8d8)")
-        assert result.startswith("Mude a azul")
+        assert result.startswith("Adapt the design")
 
     def test_build_prompt_design_uses_design_template(self, app_config) -> None:
         editor = _make_editor(app_config)
         result = editor.build_prompt("branco", "light_gray (#d8d8d8)", is_design=True)
-        assert result.startswith("Mude o background desse design de branco")
+        assert result.startswith("Change the background to")
 
     def test_build_prompt_is_design_false_explicit(self, app_config) -> None:
         editor = _make_editor(app_config)
         result = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_design=False)
-        assert result.startswith("Mude a azul")
+        assert result.startswith("Adapt the design")
 
 
 class TestEditIsDesign:
@@ -115,7 +120,7 @@ class TestPreWhiten:
         _, kwargs = call_args
         contents = kwargs.get("contents") or call_args[1].get("contents")
         assert any(
-            isinstance(c, str) and c == "change the background to white"
+            isinstance(c, str) and c == PRE_WHITEN_PROMPT
             for c in contents
         )
 

@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from phantomatte.config import DEFAULT_COLOR_TARGETS
+from phantomatte.gemini_edit import PRE_WHITEN_PROMPT
 from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
 from phantomatte.pipeline import RecolorExtractionPipeline
 from phantomatte.utils import slugify_filename
@@ -147,7 +148,7 @@ class TestNonDesignFullFlow:
         assert manifest["pre_whitening"] is not None
         assert "path" in manifest["pre_whitening"]
         assert "prompt" in manifest["pre_whitening"]
-        assert manifest["pre_whitening"]["prompt"] == "change the background to white"
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
 
         assert manifest["status"] == "ok"
         assert len(manifest["gemini_results"]) == 4
@@ -179,7 +180,7 @@ class TestMultiImageMixedRun:
 
         assert first["status"] == "ok"
         assert first["pre_whitening"] is not None
-        assert first["pre_whitening"]["prompt"] == "change the background to white"
+        assert first["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
 
         assert second["status"] == "ok"
         assert second["pre_whitening"] is None

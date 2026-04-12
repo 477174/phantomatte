@@ -6,7 +6,7 @@ import traceback
 
 from .config import AppConfig, DEFAULT_COLOR_TARGETS
 from .four_bg_fit import fit_from_images
-from .gemini_edit import GeminiImageEditor
+from .gemini_edit import GeminiImageEditor, PRE_WHITEN_PROMPT
 from .openai_color import OpenAIColorDetector
 from .utils import copy_input_to_run, ensure_dir, new_run_id, slugify_filename, write_json
 
@@ -83,7 +83,7 @@ class RecolorExtractionPipeline:
                 is_design = True
                 manifest["pre_whitening"] = {
                     "path": str(pre_whitened_path),
-                    "prompt": "change the background to white",
+                    "prompt": PRE_WHITEN_PROMPT,
                 }
             else:
                 effective_input = copied_input

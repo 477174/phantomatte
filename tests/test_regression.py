@@ -69,13 +69,20 @@ class TestPromptTemplateRegression:
     """PROMPT_TEMPLATE value must remain unchanged from pre-feature code."""
 
     def test_exact_value(self):
-        assert PROMPT_TEMPLATE == "Mude a {predominant_color} desse design para {current_color}. "
+        assert PROMPT_TEMPLATE == (
+            "Adapt the design to make the predominant color be {current_color} instead of {predominant_color}. "
+            "Do not distort the design, keep the same shapes and details, only change the colors. "
+        )
 
     def test_format_placeholders_produce_expected_output(self):
         result = PROMPT_TEMPLATE.format(
             predominant_color="azul", current_color="light_gray (#d8d8d8)"
         )
-        assert result == "Mude a azul desse design para light_gray (#d8d8d8). "
+        expected = (
+            "Adapt the design to make the predominant color be light_gray (#d8d8d8) instead of azul. "
+            "Do not distort the design, keep the same shapes and details, only change the colors. "
+        )
+        assert result == expected
 
 
 class TestDefaultColorTargetsRegression:
