@@ -72,7 +72,14 @@ class RecolorExtractionPipeline:
             color_result = self.color_detector.detect(copied_input, openai_dir)
             manifest["predominant_color"] = color_result.to_dict()
 
-            if not color_result.is_graphic_design:
+            if color_result.is_graphic_design and not color_result.is_background_a_solid_color:
+                # Branch 1 — design with non-solid background: normal flow
+                effective_input = copied_input
+                effective_color = color_result.color_name
+                is_design = False
+                manifest["pre_whitening"] = None
+            else:
+                # Branch 2 — everything else: pre-whiten flow
                 pre_whitened_path = gemini_dir / f"{slug}__pre_whitened.png"
                 self.image_editor.pre_whiten(
                     image_path=copied_input,
@@ -85,11 +92,6 @@ class RecolorExtractionPipeline:
                     "path": str(pre_whitened_path),
                     "prompt": PRE_WHITEN_PROMPT,
                 }
-            else:
-                effective_input = copied_input
-                effective_color = color_result.color_name
-                is_design = False
-                manifest["pre_whitening"] = None
 
             recolor_paths: dict[str, Path] = {}
             gemini_results = []

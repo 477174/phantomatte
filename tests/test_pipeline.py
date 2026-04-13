@@ -26,14 +26,15 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False) -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid},
         is_graphic_design=is_design,
+        is_background_a_solid_color=is_solid,
     )
 
 
@@ -176,3 +177,107 @@ class TestNonDesignPath:
         assert manifest["status"] == "error"
         assert "pre-whitened" in manifest["error"]
         mock_edit.assert_not_called()
+
+
+class TestDesignSolidBackgroundPath:
+    """When is_graphic_design=True AND is_background_a_solid_color=True, Branch 2 triggers."""
+
+    def test_pre_whiten_called_when_design_with_solid_bg(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=True, is_solid=True))
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mock_pw = mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+
+    def test_edit_uses_branco_and_design_flag_for_design_with_solid_bg(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=True, is_solid=True))
+        mock_edit = mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert mock_edit.call_count == 4
+        for call in mock_edit.call_args_list:
+            _, kwargs = call
+            assert kwargs["predominant_color"] == "branco"
+            assert kwargs["is_design"] is True
+            assert "pre_whitened" in str(kwargs["image_path"])
+
+
+class TestPhotoSolidBackgroundPath:
+    """When is_graphic_design=False AND is_background_a_solid_color=True, Branch 2 triggers."""
+
+    def test_pre_whiten_called_when_photo_with_solid_bg(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=False, is_solid=True))
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mock_pw = mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+
+
+class TestPhotoNonSolidBackgroundPath:
+    """When is_graphic_design=False AND is_background_a_solid_color=False, Branch 2 triggers."""
+
+    def test_pre_whiten_called_when_photo_with_non_solid_bg(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=False, is_solid=False))
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mock_pw = mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None

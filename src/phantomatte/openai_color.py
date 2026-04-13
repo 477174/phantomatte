@@ -17,6 +17,7 @@ DEVELOPER_PROMPT = (
     "classifying the predominant color in simple color names. The predominant color is the one that occupies the largest area of the image. "
     "Define this color in the variable 'color_name'. "
     "Define with a boolean value the variable 'is_graphic_design' if the image is a graphic design or not. "
+    "Define with a boolean value the variable 'is_background_a_solid_color' if the background of the image is a solid color or not. "
 )
 
 TOOL_NAME = "submit_predominant_color"
@@ -73,8 +74,16 @@ class OpenAIColorDetector:
                                 "type": "boolean",
                                 "description": "Indicates if the image is a graphic design or not",
                             },
+                            "justificative_for_is_background_a_solid_color": {
+                                "type": "string",
+                                "description": "A short justificative explaining why the background was classified as solid color or not",
+                            },
+                            "is_background_a_solid_color": {
+                                "type": "boolean",
+                                "description": "Indicates if the background of the image is a solid color or not",
+                            },
                         },
-                        "required": ["justificative_for_color_name", "color_name", "is_graphic_design", "justificative_for_is_graphic_design"],
+                        "required": ["justificative_for_color_name", "color_name", "is_graphic_design", "justificative_for_is_graphic_design", "is_background_a_solid_color", "justificative_for_is_background_a_solid_color"],
                         "additionalProperties": False,
                     },
                 }
@@ -94,9 +103,10 @@ class OpenAIColorDetector:
         raw_arguments = json.loads(function_call.arguments)
         color_name = str(raw_arguments["color_name"]).strip().lower()
         is_graphic_design = bool(raw_arguments.get("is_graphic_design", False))
+        is_background_a_solid_color = bool(raw_arguments.get("is_background_a_solid_color", False))
 
         tool_json_path = save_dir / "predominant_color_tool.json"
-        write_json(tool_json_path, {"color_name": color_name, "is_graphic_design": is_graphic_design})
+        write_json(tool_json_path, {"color_name": color_name, "is_graphic_design": is_graphic_design, "is_background_a_solid_color": is_background_a_solid_color})
 
         response_json_path = save_dir / "openai_response_summary.json"
         write_json(
@@ -118,5 +128,6 @@ class OpenAIColorDetector:
             tool_name=TOOL_NAME,
             raw_arguments=raw_arguments,
             is_graphic_design=is_graphic_design,
+            is_background_a_solid_color=is_background_a_solid_color,
             response_id=getattr(response, "id", None),
         )

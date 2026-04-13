@@ -30,6 +30,9 @@ class TestDeveloperPrompt:
     def test_preserves_original_color_instruction(self) -> None:
         assert "cor predominante" in DEVELOPER_PROMPT
 
+    def test_includes_solid_color_context(self) -> None:
+        assert "is_background_a_solid_color" in DEVELOPER_PROMPT
+
 
 class TestToolSchema:
     def test_has_is_graphic_design_property(self) -> None:
@@ -42,6 +45,29 @@ class TestToolSchema:
         assert idx != -1, "is_graphic_design not found in detect source"
         nearby = source[idx : idx + 200]
         assert "boolean" in nearby, f"'boolean' type not found near is_graphic_design. Found: {nearby}"
+
+    def test_has_is_background_a_solid_color_property(self) -> None:
+        source = inspect.getsource(OpenAIColorDetector.detect)
+        assert "is_background_a_solid_color" in source
+
+    def test_is_background_a_solid_color_is_boolean(self) -> None:
+        source = inspect.getsource(OpenAIColorDetector.detect)
+        idx = source.find('"is_background_a_solid_color"')
+        assert idx != -1, "is_background_a_solid_color not found in detect source"
+        nearby = source[idx : idx + 200]
+        assert "boolean" in nearby, f"'boolean' type not found near is_background_a_solid_color. Found: {nearby}"
+
+    def test_has_justificative_for_solid_color_property(self) -> None:
+        source = inspect.getsource(OpenAIColorDetector.detect)
+        assert "justificative_for_is_background_a_solid_color" in source
+
+    def test_schema_required_includes_solid_color_fields(self) -> None:
+        source = inspect.getsource(OpenAIColorDetector.detect)
+        req_start = source.find('"required"')
+        assert req_start != -1, "required array not found in detect source"
+        req_section = source[req_start : req_start + 500]
+        assert "is_background_a_solid_color" in req_section, "is_background_a_solid_color not in required"
+        assert "justificative_for_is_background_a_solid_color" in req_section, "justificative not in required"
 
 
 class TestDetect:
@@ -102,3 +128,47 @@ class TestDetect:
         result = detector.detect(sample_image_path, save_dir)
 
         assert result.is_graphic_design is False
+
+    def test_returns_is_background_a_solid_color_true(
+        self, detector: OpenAIColorDetector, sample_image_path: Path, save_dir: Path
+    ) -> None:
+        mock_response = MockResponse('{"color_name": "azul", "is_graphic_design": true, "is_background_a_solid_color": true}')
+        detector.client.responses.create = MagicMock(return_value=mock_response)
+
+        result = detector.detect(sample_image_path, save_dir)
+
+        assert result.is_background_a_solid_color is True
+
+    def test_returns_is_background_a_solid_color_false(
+        self, detector: OpenAIColorDetector, sample_image_path: Path, save_dir: Path
+    ) -> None:
+        mock_response = MockResponse('{"color_name": "azul", "is_graphic_design": true, "is_background_a_solid_color": false}')
+        detector.client.responses.create = MagicMock(return_value=mock_response)
+
+        result = detector.detect(sample_image_path, save_dir)
+
+        assert result.is_background_a_solid_color is False
+
+    def test_saves_is_background_a_solid_color_in_json(
+        self, detector: OpenAIColorDetector, sample_image_path: Path, save_dir: Path
+    ) -> None:
+        mock_response = MockResponse('{"color_name": "azul", "is_graphic_design": true, "is_background_a_solid_color": true}')
+        detector.client.responses.create = MagicMock(return_value=mock_response)
+
+        detector.detect(sample_image_path, save_dir)
+
+        tool_json = save_dir / "predominant_color_tool.json"
+        assert tool_json.exists()
+        data = json.loads(tool_json.read_text())
+        assert "is_background_a_solid_color" in data
+        assert data["is_background_a_solid_color"] is True
+
+    def test_handles_missing_is_background_a_solid_color(
+        self, detector: OpenAIColorDetector, sample_image_path: Path, save_dir: Path
+    ) -> None:
+        mock_response = MockResponse('{"color_name": "azul"}')
+        detector.client.responses.create = MagicMock(return_value=mock_response)
+
+        result = detector.detect(sample_image_path, save_dir)
+
+        assert result.is_background_a_solid_color is False
