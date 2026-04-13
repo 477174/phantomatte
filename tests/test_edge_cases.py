@@ -26,14 +26,15 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False) -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid},
         is_graphic_design=is_design,
+        is_background_a_solid_color=is_solid,
     )
 
 
@@ -261,3 +262,137 @@ class TestOpenAIParsingEdgeCases:
         result = detector.detect(sample_image_path, save_dir)
 
         assert result.is_graphic_design is True
+
+
+class TestOpenAISolidColorParsingEdgeCases:
+    """Edge cases for is_background_a_solid_color parsing."""
+
+    def test_missing_is_background_a_solid_color_defaults_false(
+        self, app_config, sample_image_path, tmp_path, mocker
+    ):
+        detector = OpenAIColorDetector(app_config)
+        save_dir = tmp_path / "openai_save"
+        save_dir.mkdir()
+
+        mock_response = _mock_openai_response({"color_name": "azul"})
+        mock_client = MagicMock()
+        mock_client.responses.create.return_value = mock_response
+        mocker.patch.object(detector, "client", mock_client)
+
+        result = detector.detect(sample_image_path, save_dir)
+
+        assert result.is_background_a_solid_color is False
+        assert result.color_name == "azul"
+
+    def test_string_is_background_a_solid_color_is_truthy(
+        self, app_config, sample_image_path, tmp_path, mocker
+    ):
+        detector = OpenAIColorDetector(app_config)
+        save_dir = tmp_path / "openai_save"
+        save_dir.mkdir()
+
+        mock_response = _mock_openai_response({
+            "color_name": "azul",
+            "is_background_a_solid_color": "true",
+        })
+        mock_client = MagicMock()
+        mock_client.responses.create.return_value = mock_response
+        mocker.patch.object(detector, "client", mock_client)
+
+        result = detector.detect(sample_image_path, save_dir)
+
+        assert result.is_background_a_solid_color is True
+
+    def test_string_false_is_background_a_solid_color_is_truthy(
+        self, app_config, sample_image_path, tmp_path, mocker
+    ):
+        """bool('false') == True — known quirk, replicated for consistency."""
+        detector = OpenAIColorDetector(app_config)
+        save_dir = tmp_path / "openai_save"
+        save_dir.mkdir()
+
+        mock_response = _mock_openai_response({
+            "color_name": "azul",
+            "is_background_a_solid_color": "false",
+        })
+        mock_client = MagicMock()
+        mock_client.responses.create.return_value = mock_response
+        mocker.patch.object(detector, "client", mock_client)
+
+        result = detector.detect(sample_image_path, save_dir)
+
+        # bool("false") == True — this is a known Python quirk
+        assert result.is_background_a_solid_color is True
+
+
+class TestSolidBackgroundBoundaryConditions:
+    """Boundary conditions for solid background branching."""
+
+    def test_design_with_solid_bg_still_pre_whitens(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = run_dir / slug / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pw_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=True, is_solid=True),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+
+    def test_photo_with_solid_bg_uses_branco(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = run_dir / slug / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pw_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=False, is_solid=True),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        for call_obj in mock_edit.call_args_list:
+            _, kwargs = call_obj
+            assert kwargs["predominant_color"] == "branco"
+            assert kwargs["is_design"] is True
