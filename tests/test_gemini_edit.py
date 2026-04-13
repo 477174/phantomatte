@@ -9,6 +9,7 @@ from phantomatte.gemini_edit import (
     DESIGN_PROMPT_TEMPLATE,
     PRE_WHITEN_PROMPT,
     PROMPT_TEMPLATE,
+    TRANSLUCIDNESS_PROMPT,
     GeminiImageEditor,
 )
 
@@ -43,8 +44,12 @@ class TestConstants:
 
     def test_pre_whiten_prompt_exists(self) -> None:
         assert PRE_WHITEN_PROMPT == (
-            "remove the background and let a png checkered background remain, "
-            "consider making it realistic for objects that aren't totally opaque or translucid, "
+            "Remove the background and let a png checkered background remain. "
+        )
+
+    def test_translucidness_prompt_exists(self) -> None:
+        assert TRANSLUCIDNESS_PROMPT == (
+            "Consider making it realistic for objects that aren't totally opaque or translucid, "
             "be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. "
         )
 
