@@ -28,7 +28,7 @@ class TestDeveloperPrompt:
         assert "graphic design" in DEVELOPER_PROMPT
 
     def test_preserves_original_color_instruction(self) -> None:
-        assert "cor predominante" in DEVELOPER_PROMPT
+        assert "predominant color" in DEVELOPER_PROMPT
 
     def test_includes_solid_color_context(self) -> None:
         assert "is_background_a_solid_color" in DEVELOPER_PROMPT

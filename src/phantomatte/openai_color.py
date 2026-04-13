@@ -13,7 +13,6 @@ from .utils import mime_type_for, read_bytes, write_json
 
 DEVELOPER_PROMPT = (
     "Analyze the image and tell me the predominant color perceived by a human, "
-    "classificando em cores simples. A cor predominante se dá pela cor em maior área da imagem. "
     "classifying the predominant color in simple color names. The predominant color is the one that occupies the largest area of the image. "
     "Define this color in the variable 'color_name'. "
     "Define with a boolean value the variable 'is_graphic_design' if the image is a graphic design or not. "
