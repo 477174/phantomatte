@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="phantomatte_logo.png" alt="phantomatte logo" width="180">
+</p>
+
 # phantomatte
 
 True translucent alpha extraction — physics, not guessing.
