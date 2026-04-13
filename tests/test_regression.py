@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from phantomatte.config import DEFAULT_COLOR_TARGETS
-from phantomatte.gemini_edit import GeminiImageEditor, PROMPT_TEMPLATE, PRE_WHITEN_PROMPT
+from phantomatte.gemini_edit import GeminiImageEditor, PROMPT_TEMPLATE, PRE_WHITEN_PROMPT, TRANSLUCIDNESS_PROMPT
 from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
 from phantomatte.pipeline import RecolorExtractionPipeline
 from phantomatte.utils import slugify_filename
@@ -25,15 +25,16 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False) -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False, has_translucid: bool = False) -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid},
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid, "has_translucid_object": has_translucid},
         is_graphic_design=is_design,
         is_background_a_solid_color=is_solid,
+        has_translucid_object=has_translucid,
     )
 
 
@@ -196,7 +197,7 @@ class TestFitFromImagesIdenticalParams:
         run_b.mkdir()
         (run_b / slug / "fit").mkdir(parents=True)
 
-        def pw_effect(image_path, output_path):
+        def pw_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -285,7 +286,7 @@ class TestBackwardCompatibilityRegression:
         gemini_dir = run_dir / slug / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pw_effect(image_path, output_path):
+        def pw_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -326,7 +327,7 @@ class TestSolidBackgroundManifest:
         gemini_dir = run_dir / slug / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pw_effect(image_path, output_path):
+        def pw_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -361,7 +362,7 @@ class TestSolidBackgroundManifest:
         gemini_dir = run_dir / slug / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pw_effect(image_path, output_path):
+        def pw_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -388,3 +389,80 @@ class TestSolidBackgroundManifest:
             assert kwargs["predominant_color"] == "branco"
             assert kwargs["is_design"] is True
             assert "pre_whitened" in str(kwargs["image_path"])
+
+
+class TestTranslucidPromptConstantsRegression:
+    """TRANSLUCIDNESS_PROMPT and PRE_WHITEN_PROMPT values must remain unchanged."""
+
+    def test_pre_whiten_prompt_exact_value(self):
+        assert PRE_WHITEN_PROMPT == "Remove the background and let a png checkered background remain. "
+
+    def test_translucidness_prompt_exact_value(self):
+        assert TRANSLUCIDNESS_PROMPT == (
+            "Consider making it realistic for objects that aren't totally opaque or translucid, "
+            "be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. "
+        )
+
+
+class TestTranslucidPromptBackwardCompat:
+    """Verify that omitting has_translucid preserves existing behavior."""
+
+    def test_default_false_preserves_design_path_prompt(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        """Old-style ColorDetectionResult (no has_translucid) still routes to Branch 1 (design + non-solid = no pre_whiten)."""
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=True, is_solid=False),
+        )
+        mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(pipeline.image_editor, "pre_whiten")
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["pre_whitening"] is None
+
+    def test_default_false_preserves_non_design_path_prompt(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        """Old-style ColorDetectionResult (no has_translucid) still routes to Branch 2 (non-design = append TRANSLUCIDNESS_PROMPT)."""
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = run_dir / slug / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pw_effect(image_path, output_path, **kwargs):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=False),
+        )
+        mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
