@@ -16,14 +16,15 @@ from phantomatte.utils import slugify_filename
 # ---------- helpers ----------
 
 
-def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False) -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid},
         is_graphic_design=is_design,
+        is_background_a_solid_color=is_solid,
     )
 
 
@@ -184,3 +185,110 @@ class TestMultiImageMixedRun:
 
         assert second["status"] == "ok"
         assert second["pre_whitening"] is None
+
+
+class TestDesignSolidFullFlow:
+    """Integration: design + solid background → Branch 2 (pre-whiten)."""
+
+    def test_pre_whitening_when_design_has_solid_bg(self, pipeline, run_dir, sample_image_path, mocker):
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=True, color_name="azul", is_solid=True),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit",
+            side_effect=_edit_side_effect,
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten",
+            side_effect=_pre_whiten_side_effect,
+        )
+        mocker.patch("phantomatte.pipeline.fit_from_images", side_effect=_fit_side_effect)
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["status"] == "ok"
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
+
+        assert mock_edit.call_count == 4
+        for call in mock_edit.call_args_list:
+            kw = call.kwargs
+            assert "pre_whitened" in str(kw["image_path"])
+            assert kw["predominant_color"] == "branco"
+            assert kw["is_design"] is True
+
+        assert len(manifest["gemini_results"]) == 4
+        assert "fit_outputs" in manifest
+        assert "final_outputs" in manifest
+
+
+class TestPhotoSolidFullFlow:
+    """Integration: photo + solid background → Branch 2 (pre-whiten)."""
+
+    def test_pre_whitening_when_photo_has_solid_bg(self, pipeline, run_dir, sample_image_path, mocker):
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=False, color_name="vermelho", is_solid=True),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit",
+            side_effect=_edit_side_effect,
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten",
+            side_effect=_pre_whiten_side_effect,
+        )
+        mocker.patch("phantomatte.pipeline.fit_from_images", side_effect=_fit_side_effect)
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["status"] == "ok"
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+
+        assert mock_edit.call_count == 4
+        for call in mock_edit.call_args_list:
+            kw = call.kwargs
+            assert kw["predominant_color"] == "branco"
+            assert kw["is_design"] is True
+
+
+class TestThreeImageMixedRun:
+    """Integration: 3 images with different truth table combinations in one run."""
+
+    def test_mixed_design_solid_photo_in_single_run(self, pipeline, app_config, mocker):
+        img_a = app_config.input_dir / "alpha.png"
+        img_b = app_config.input_dir / "beta.png"
+        img_c = app_config.input_dir / "gamma.png"
+        Image.new("RGB", (4, 4), (200, 0, 0)).save(img_a)
+        Image.new("RGB", (4, 4), (0, 0, 200)).save(img_b)
+        Image.new("RGB", (4, 4), (0, 200, 0)).save(img_c)
+
+        detect_results = [
+            _make_color_result(is_design=True, color_name="vermelho", is_solid=False),   # Branch 1
+            _make_color_result(is_design=True, color_name="azul", is_solid=True),         # Branch 2
+            _make_color_result(is_design=False, color_name="verde", is_solid=True),        # Branch 2
+        ]
+        mocker.patch.object(pipeline.color_detector, "detect", side_effect=detect_results)
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=_pre_whiten_side_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", side_effect=_fit_side_effect)
+
+        run_manifest = pipeline.run()
+
+        assert run_manifest["image_count"] == 3
+        first, second, third = run_manifest["images"]
+
+        # Branch 1: design + non-solid
+        assert first["status"] == "ok"
+        assert first["pre_whitening"] is None
+
+        # Branch 2: design + solid
+        assert second["status"] == "ok"
+        assert second["pre_whitening"] is not None
+
+        # Branch 2: photo + solid
+        assert third["status"] == "ok"
+        assert third["pre_whitening"] is not None
