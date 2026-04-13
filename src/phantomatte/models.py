@@ -13,6 +13,7 @@ class ColorDetectionResult:
     raw_arguments: dict
     is_graphic_design: bool = False
     is_background_a_solid_color: bool = False
+    has_translucid_object: bool = False
     response_id: str | None = None
 
     def to_dict(self) -> dict:
