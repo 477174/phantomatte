@@ -18,6 +18,7 @@ DEVELOPER_PROMPT = (
     "Define this color in the variable 'color_name'. "
     "Define with a boolean value the variable 'is_graphic_design' if the image is a graphic design or not. "
     "Define with a boolean value the variable 'is_background_a_solid_color' if the background of the image is a solid color or not. "
+    "Define with a boolean value the variable 'has_translucid_object' if the image contains any translucid or semi-transparent object. "
 )
 
 TOOL_NAME = "submit_predominant_color"
@@ -82,8 +83,16 @@ class OpenAIColorDetector:
                                 "type": "boolean",
                                 "description": "Indicates if the background of the image is a solid color or not",
                             },
+                            "justificative_for_has_translucid_object": {
+                                "type": "string",
+                                "description": "A short justificative explaining why the image was classified as having translucid objects or not",
+                            },
+                            "has_translucid_object": {
+                                "type": "boolean",
+                                "description": "Indicates if the image contains any translucid or semi-transparent object",
+                            },
                         },
-                        "required": ["justificative_for_color_name", "color_name", "is_graphic_design", "justificative_for_is_graphic_design", "is_background_a_solid_color", "justificative_for_is_background_a_solid_color"],
+                        "required": ["justificative_for_color_name", "color_name", "is_graphic_design", "justificative_for_is_graphic_design", "is_background_a_solid_color", "justificative_for_is_background_a_solid_color", "has_translucid_object", "justificative_for_has_translucid_object"],
                         "additionalProperties": False,
                     },
                 }
@@ -104,9 +113,10 @@ class OpenAIColorDetector:
         color_name = str(raw_arguments["color_name"]).strip().lower()
         is_graphic_design = bool(raw_arguments.get("is_graphic_design", False))
         is_background_a_solid_color = bool(raw_arguments.get("is_background_a_solid_color", False))
+        has_translucid_object = bool(raw_arguments.get("has_translucid_object", False))
 
         tool_json_path = save_dir / "predominant_color_tool.json"
-        write_json(tool_json_path, {"color_name": color_name, "is_graphic_design": is_graphic_design, "is_background_a_solid_color": is_background_a_solid_color})
+        write_json(tool_json_path, {"color_name": color_name, "is_graphic_design": is_graphic_design, "is_background_a_solid_color": is_background_a_solid_color, "has_translucid_object": has_translucid_object})
 
         response_json_path = save_dir / "openai_response_summary.json"
         write_json(
@@ -129,5 +139,6 @@ class OpenAIColorDetector:
             raw_arguments=raw_arguments,
             is_graphic_design=is_graphic_design,
             is_background_a_solid_color=is_background_a_solid_color,
+            has_translucid_object=has_translucid_object,
             response_id=getattr(response, "id", None),
         )
