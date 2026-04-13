@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from phantomatte.config import DEFAULT_COLOR_TARGETS
-from phantomatte.gemini_edit import PRE_WHITEN_PROMPT
+from phantomatte.gemini_edit import PRE_WHITEN_PROMPT, TRANSLUCIDNESS_PROMPT
 from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
 from phantomatte.pipeline import RecolorExtractionPipeline
 from phantomatte.utils import slugify_filename
@@ -26,15 +26,16 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False) -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False, has_translucid: bool = False) -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid},
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid, "has_translucid_object": has_translucid},
         is_graphic_design=is_design,
         is_background_a_solid_color=is_solid,
+        has_translucid_object=has_translucid,
     )
 
 
@@ -117,7 +118,7 @@ class TestNonDesignPath:
         gemini_dir.mkdir(parents=True)
         pre_whitened = gemini_dir / f"{slug}__pre_whitened.png"
 
-        def pre_whiten_effect(image_path, output_path):
+        def pre_whiten_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -140,7 +141,7 @@ class TestNonDesignPath:
         gemini_dir = image_dir / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pre_whiten_effect(image_path, output_path):
+        def pre_whiten_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -159,7 +160,7 @@ class TestNonDesignPath:
             assert "pre_whitened" in str(kwargs["image_path"])
 
         assert manifest["pre_whitening"] is not None
-        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
 
     def test_pre_whiten_failure_aborts_pipeline(self, pipeline, run_dir, sample_image_path, mocker):
         slug = slugify_filename(sample_image_path)
@@ -190,7 +191,7 @@ class TestDesignSolidBackgroundPath:
         gemini_dir = image_dir / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pre_whiten_effect(image_path, output_path):
+        def pre_whiten_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -212,7 +213,7 @@ class TestDesignSolidBackgroundPath:
         gemini_dir = image_dir / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pre_whiten_effect(image_path, output_path):
+        def pre_whiten_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -242,7 +243,7 @@ class TestPhotoSolidBackgroundPath:
         gemini_dir = image_dir / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pre_whiten_effect(image_path, output_path):
+        def pre_whiten_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -268,7 +269,7 @@ class TestPhotoNonSolidBackgroundPath:
         gemini_dir = image_dir / "gemini"
         gemini_dir.mkdir(parents=True)
 
-        def pre_whiten_effect(image_path, output_path):
+        def pre_whiten_effect(image_path, output_path, **kwargs):
             Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
             return output_path
 
@@ -281,3 +282,70 @@ class TestPhotoNonSolidBackgroundPath:
 
         mock_pw.assert_called_once()
         assert manifest["pre_whitening"] is not None
+
+
+class TestTranslucidPromptInManifest:
+    """Manifest records the effective prompt based on translucid/design flags."""
+
+    def test_manifest_prompt_includes_translucidness_for_photo(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path, **kwargs):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=False, is_solid=False, has_translucid=False))
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
+
+    def test_manifest_prompt_excludes_translucidness_for_design_no_translucid(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path, **kwargs):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=True, is_solid=True, has_translucid=False))
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
+
+    def test_manifest_prompt_includes_translucidness_for_design_with_translucid(self, pipeline, run_dir, sample_image_path, mocker):
+        slug = slugify_filename(sample_image_path)
+        image_dir = run_dir / slug
+        fit_dir = image_dir / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = image_dir / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pre_whiten_effect(image_path, output_path, **kwargs):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(pipeline.color_detector, "detect", return_value=_make_color_result(is_design=True, is_solid=True, has_translucid=True))
+        mocker.patch.object(pipeline.image_editor, "edit", side_effect=_edit_side_effect)
+        mocker.patch.object(pipeline.image_editor, "pre_whiten", side_effect=pre_whiten_effect)
+        mocker.patch("phantomatte.pipeline.fit_from_images", return_value=_make_fit_outputs(fit_dir, slug))
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT

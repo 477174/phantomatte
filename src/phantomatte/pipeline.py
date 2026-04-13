@@ -6,7 +6,7 @@ import traceback
 
 from .config import AppConfig, DEFAULT_COLOR_TARGETS
 from .four_bg_fit import fit_from_images
-from .gemini_edit import GeminiImageEditor, PRE_WHITEN_PROMPT
+from .gemini_edit import GeminiImageEditor, PRE_WHITEN_PROMPT, TRANSLUCIDNESS_PROMPT
 from .openai_color import OpenAIColorDetector
 from .utils import copy_input_to_run, ensure_dir, new_run_id, slugify_filename, write_json
 
@@ -84,13 +84,17 @@ class RecolorExtractionPipeline:
                 self.image_editor.pre_whiten(
                     image_path=copied_input,
                     output_path=pre_whitened_path,
+                    has_translucid_object=color_result.has_translucid_object,
+                    is_graphic_design=color_result.is_graphic_design,
                 )
                 effective_input = pre_whitened_path
                 effective_color = "branco"
                 is_design = True
+                skip_translucidness = not color_result.has_translucid_object and color_result.is_graphic_design
+                effective_prompt = PRE_WHITEN_PROMPT if skip_translucidness else PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
                 manifest["pre_whitening"] = {
                     "path": str(pre_whitened_path),
-                    "prompt": PRE_WHITEN_PROMPT,
+                    "prompt": effective_prompt,
                 }
 
             recolor_paths: dict[str, Path] = {}
