@@ -125,7 +125,7 @@ class TestPreWhiten:
         _, kwargs = call_args
         contents = kwargs.get("contents") or call_args[1].get("contents")
         assert any(
-            isinstance(c, str) and c == PRE_WHITEN_PROMPT
+            isinstance(c, str) and c == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
             for c in contents
         )
 
@@ -151,3 +151,73 @@ class TestPreWhiten:
 
         with pytest.raises(RuntimeError, match="Gemini did not return a pre-whitened image"):
             editor.pre_whiten(sample_image_path, tmp_path / "whitened.png")
+
+
+class TestPreWhitenTranslucidnessPrompt:
+    def test_appends_translucidness_when_translucid_and_design(
+        self, app_config, sample_image_path, tmp_path
+    ) -> None:
+        editor = _make_editor(app_config)
+        editor.client.models.generate_content.return_value = MockResponse([MockPart()])
+
+        editor.pre_whiten(
+            sample_image_path, tmp_path / "out.png",
+            has_translucid_object=True, is_graphic_design=True,
+        )
+
+        call_args = editor.client.models.generate_content.call_args
+        _, kwargs = call_args
+        contents = kwargs.get("contents") or call_args[1].get("contents")
+        prompt = next(c for c in contents if isinstance(c, str))
+        assert prompt == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
+
+    def test_appends_translucidness_when_translucid_and_photo(
+        self, app_config, sample_image_path, tmp_path
+    ) -> None:
+        editor = _make_editor(app_config)
+        editor.client.models.generate_content.return_value = MockResponse([MockPart()])
+
+        editor.pre_whiten(
+            sample_image_path, tmp_path / "out.png",
+            has_translucid_object=True, is_graphic_design=False,
+        )
+
+        call_args = editor.client.models.generate_content.call_args
+        _, kwargs = call_args
+        contents = kwargs.get("contents") or call_args[1].get("contents")
+        prompt = next(c for c in contents if isinstance(c, str))
+        assert prompt == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
+
+    def test_appends_translucidness_when_no_translucid_and_photo(
+        self, app_config, sample_image_path, tmp_path
+    ) -> None:
+        editor = _make_editor(app_config)
+        editor.client.models.generate_content.return_value = MockResponse([MockPart()])
+
+        editor.pre_whiten(
+            sample_image_path, tmp_path / "out.png",
+            has_translucid_object=False, is_graphic_design=False,
+        )
+
+        call_args = editor.client.models.generate_content.call_args
+        _, kwargs = call_args
+        contents = kwargs.get("contents") or call_args[1].get("contents")
+        prompt = next(c for c in contents if isinstance(c, str))
+        assert prompt == PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
+
+    def test_skips_translucidness_when_no_translucid_and_design(
+        self, app_config, sample_image_path, tmp_path
+    ) -> None:
+        editor = _make_editor(app_config)
+        editor.client.models.generate_content.return_value = MockResponse([MockPart()])
+
+        editor.pre_whiten(
+            sample_image_path, tmp_path / "out.png",
+            has_translucid_object=False, is_graphic_design=True,
+        )
+
+        call_args = editor.client.models.generate_content.call_args
+        _, kwargs = call_args
+        contents = kwargs.get("contents") or call_args[1].get("contents")
+        prompt = next(c for c in contents if isinstance(c, str))
+        assert prompt == PRE_WHITEN_PROMPT

@@ -20,11 +20,13 @@ DESIGN_PROMPT_TEMPLATE = (
 )
 
 PRE_WHITEN_PROMPT = (
-    "remove the background and let a png checkered background remain, "
-    "consider making it realistic for objects that aren't totally opaque or translucid, "
-    "be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. "
+    "Remove the background and let a png checkered background remain. "
 )
 
+TRANSLUCIDNESS_PROMPT = (
+    "Consider making it realistic for objects that aren't totally opaque or translucid, "
+    "be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. "
+)
 
 class GeminiImageEditor:
     def __init__(self, config: AppConfig) -> None:
@@ -87,12 +89,21 @@ class GeminiImageEditor:
             model=self.config.gemini_model_image_edit,
         )
 
-    def pre_whiten(self, image_path: Path, output_path: Path) -> Path:
+    def pre_whiten(
+        self,
+        image_path: Path,
+        output_path: Path,
+        has_translucid_object: bool = False,
+        is_graphic_design: bool = False,
+    ) -> Path:
         image = Image.open(image_path)
+
+        skip_translucidness = not has_translucid_object and is_graphic_design
+        prompt = PRE_WHITEN_PROMPT if skip_translucidness else PRE_WHITEN_PROMPT + TRANSLUCIDNESS_PROMPT
 
         response = self.client.models.generate_content(
             model=self.config.gemini_model_image_edit,
-            contents=[PRE_WHITEN_PROMPT, image],
+            contents=[prompt, image],
         )
 
         self._save_response_image(
