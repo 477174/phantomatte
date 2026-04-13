@@ -6,11 +6,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from phantomatte.config import DEFAULT_COLOR_TARGETS
 from phantomatte.gemini_edit import PRE_WHITEN_PROMPT, TRANSLUCIDNESS_PROMPT
 from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
 from phantomatte.pipeline import RecolorExtractionPipeline
-from phantomatte.utils import slugify_filename
 
 
 # ---------- helpers ----------
