@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from phantomatte.config import DEFAULT_COLOR_TARGETS
-from phantomatte.gemini_edit import GeminiImageEditor, PROMPT_TEMPLATE
+from phantomatte.gemini_edit import GeminiImageEditor, PROMPT_TEMPLATE, PRE_WHITEN_PROMPT
 from phantomatte.models import ColorDetectionResult, FitOutputs, GeminiEditResult
 from phantomatte.pipeline import RecolorExtractionPipeline
 from phantomatte.utils import slugify_filename
@@ -25,14 +25,15 @@ def run_dir(tmp_path):
     return d
 
 
-def _make_color_result(is_design: bool, color_name: str = "azul") -> ColorDetectionResult:
+def _make_color_result(is_design: bool, color_name: str = "azul", is_solid: bool = False) -> ColorDetectionResult:
     return ColorDetectionResult(
         color_name=color_name,
         model="test-model",
         prompt="test-prompt",
         tool_name="submit_predominant_color",
-        raw_arguments={"color_name": color_name, "is_graphic_design": is_design},
+        raw_arguments={"color_name": color_name, "is_graphic_design": is_design, "is_background_a_solid_color": is_solid},
         is_graphic_design=is_design,
+        is_background_a_solid_color=is_solid,
     )
 
 
@@ -239,3 +240,151 @@ class TestBuildPromptRegression:
         non_design = editor.build_prompt("azul", "light_gray (#d8d8d8)")
         design_prompt = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_design=True)
         assert non_design != design_prompt
+
+
+class TestBackwardCompatibilityRegression:
+    """Verify that omitting is_background_a_solid_color preserves existing behavior."""
+
+    def test_default_false_preserves_design_path(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        """Old-style ColorDetectionResult (no is_solid) still routes to Branch 1."""
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=True, color_name="azul"),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mock_pw = mocker.patch.object(pipeline.image_editor, "pre_whiten")
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_not_called()
+        assert manifest["pre_whitening"] is None
+        for call_obj in mock_edit.call_args_list:
+            _, kwargs = call_obj
+            assert kwargs["predominant_color"] == "azul"
+            assert kwargs["is_design"] is False
+
+    def test_default_false_preserves_non_design_path(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        """Old-style ColorDetectionResult (no is_solid) still routes to Branch 2."""
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = run_dir / slug / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pw_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=False, color_name="vermelho"),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mock_pw = mocker.patch.object(
+            pipeline.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        mock_pw.assert_called_once()
+        assert manifest["pre_whitening"] is not None
+        for call_obj in mock_edit.call_args_list:
+            _, kwargs = call_obj
+            assert kwargs["predominant_color"] == "branco"
+            assert kwargs["is_design"] is True
+
+
+class TestSolidBackgroundManifest:
+    """Regression: solid background manifest entries match expected format."""
+
+    def test_design_solid_bg_manifest_has_pre_whitening(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = run_dir / slug / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pw_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=True, is_solid=True),
+        )
+        mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(
+            pipeline.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        manifest = pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert manifest["pre_whitening"] is not None
+        assert "path" in manifest["pre_whitening"]
+        assert "prompt" in manifest["pre_whitening"]
+        assert manifest["pre_whitening"]["prompt"] == PRE_WHITEN_PROMPT
+
+    def test_design_solid_bg_edit_call_signature(
+        self, pipeline, run_dir, sample_image_path, mocker
+    ):
+        slug = slugify_filename(sample_image_path)
+        fit_dir = run_dir / slug / "fit"
+        fit_dir.mkdir(parents=True)
+        gemini_dir = run_dir / slug / "gemini"
+        gemini_dir.mkdir(parents=True)
+
+        def pw_effect(image_path, output_path):
+            Image.new("RGB", (4, 4), (255, 255, 255)).save(output_path)
+            return output_path
+
+        mocker.patch.object(
+            pipeline.color_detector, "detect",
+            return_value=_make_color_result(is_design=True, is_solid=True),
+        )
+        mock_edit = mocker.patch.object(
+            pipeline.image_editor, "edit", side_effect=_edit_side_effect
+        )
+        mocker.patch.object(
+            pipeline.image_editor, "pre_whiten", side_effect=pw_effect
+        )
+        mocker.patch(
+            "phantomatte.pipeline.fit_from_images",
+            return_value=_make_fit_outputs(fit_dir, slug),
+        )
+
+        pipeline._process_single_image(sample_image_path, run_dir)
+
+        assert mock_edit.call_count == 4
+        for call_obj in mock_edit.call_args_list:
+            _, kwargs = call_obj
+            assert kwargs["predominant_color"] == "branco"
+            assert kwargs["is_design"] is True
+            assert "pre_whitened" in str(kwargs["image_path"])
