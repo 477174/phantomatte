@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="phantomatte_logo.png" alt="phantomatte logo" width="180">
+  <img src="phantomatte_logo.png" alt="phantomatte logo" width="80%">
 </p>
 
 # phantomatte
