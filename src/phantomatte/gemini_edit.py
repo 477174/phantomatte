@@ -11,8 +11,7 @@ from .models import GeminiEditResult
 
 
 PROMPT_TEMPLATE = (
-    "Adapt the design to make the predominant color be {current_color} instead of {predominant_color}. "
-    "Do not distort the design, keep the same shapes and details, only change the colors. "
+    "In this design change the color {predominant_color} to {current_color}."
 )
 
 DESIGN_PROMPT_TEMPLATE = (

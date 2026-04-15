@@ -35,8 +35,7 @@ def _make_editor(app_config) -> GeminiImageEditor:
 class TestConstants:
     def test_prompt_template_unchanged(self) -> None:
         assert PROMPT_TEMPLATE == (
-            "Adapt the design to make the predominant color be {current_color} instead of {predominant_color}. "
-            "Do not distort the design, keep the same shapes and details, only change the colors. "
+            "In this design change the color {predominant_color} to {current_color}."
         )
 
     def test_design_prompt_template_exists(self) -> None:
@@ -58,7 +57,7 @@ class TestBuildPrompt:
     def test_build_prompt_default_uses_standard_template(self, app_config) -> None:
         editor = _make_editor(app_config)
         result = editor.build_prompt("azul", "light_gray (#d8d8d8)")
-        assert result.startswith("Adapt the design")
+        assert result.startswith("In this design")
 
     def test_build_prompt_design_uses_design_template(self, app_config) -> None:
         editor = _make_editor(app_config)
@@ -68,7 +67,7 @@ class TestBuildPrompt:
     def test_build_prompt_is_design_false_explicit(self, app_config) -> None:
         editor = _make_editor(app_config)
         result = editor.build_prompt("azul", "light_gray (#d8d8d8)", is_design=False)
-        assert result.startswith("Adapt the design")
+        assert result.startswith("In this design")
 
 
 class TestEditIsDesign:
