@@ -12,13 +12,17 @@ Most background removal tools use segmentation AI to classify pixels as foregrou
 
 ## How it works
 
-The pipeline has three stages:
+The pipeline has four stages, with a conditional branch after classification:
 
-1. **Detect the predominant background color.** The input image is sent to OpenAI via the Responses API with a forced tool call (`submit_predominant_color`). The model returns a single color name describing the dominant background.
+1. **Classify the image.** The input image is sent to OpenAI via the Responses API with a forced tool call (`submit_predominant_color`). The model returns four values: `color_name` (the dominant background hue in plain English), `is_graphic_design` (whether the image is a flat graphic, logo, or illustration), `is_background_a_solid_color` (whether the background is a uniform flat color), and `has_translucid_object` (whether any foreground element is translucent or semi-transparent). These flags govern which processing path the image takes.
 
-2. **Recolor the background to 4 known colors.** Gemini's image editing model receives the original image and a prompt to change the detected background color to each of four specific targets: light gray `#d8d8d8`, dark gray `#2A2A2A`, green `#00b45a`, and pink `#f26fb0`. This produces four variants of the same image differing only in background color.
+2. **Branch: pre-whiten or pass through.**
+   - **Graphic design with a non-solid background** — the image passes directly to recoloring using the detected `color_name` as the target to replace.
+   - **Everything else** (photographs, designs with solid backgrounds, etc.) — Gemini is first called to remove the background entirely, producing a transparent PNG on a checkerboard canvas. This *pre-whitening* step eliminates any uncertainty about what the background color actually is before the compositing solve. If `has_translucid_object` is true, the pre-whiten prompt is augmented to preserve translucency and realistic lighting.
 
-3. **Solve the compositing equation.** Each pixel now has 4 observed RGB values over 4 known backgrounds — 12 equations for 4 unknowns (foreground R, G, B, and alpha). A least-squares pseudo-inverse (`np.linalg.pinv`) gives the optimal solution. The fit also produces sRGB-correct conversions via linearization and a residual error map showing where the solve is least reliable.
+3. **Recolor the background to 4 known colors.** The image from step 2 — original or pre-whitened — is sent to Gemini four times, replacing the background with light gray `#d8d8d8`, dark gray `#2A2A2A`, green `#00b45a`, and pink `#f26fb0`. Pre-whitened images use a direct background-fill prompt; original images use a color-swap prompt keyed to the detected `color_name`. Either way, this produces four variants of the same image differing only in background color.
+
+4. **Solve the compositing equation.** Each pixel now has 4 observed RGB values over 4 known backgrounds — 12 equations for 4 unknowns (foreground R, G, B, and alpha). A least-squares pseudo-inverse (`np.linalg.pinv`) gives the optimal solution. The fit also produces sRGB-correct conversions via linearization and a residual error map showing where the solve is least reliable.
 
 ## Why 4 backgrounds?
 
@@ -107,7 +111,7 @@ For each input image `<stem>.ext`, the pipeline produces:
 
 ## Limitations
 
-Output quality depends on Gemini producing geometrically identical recolored images. If Gemini alters shadows, lighting, or geometry between the four background variants, the linear algebra fit degrades — the compositing equation assumes the foreground is constant across all observations. The fit error map (`__fit_error.png`) visualizes where this assumption breaks down.
+Output quality depends on Gemini producing geometrically identical recolored images. Pre-whitening introduces an additional failure mode: if Gemini's background removal in step 2 clips translucent edges, creates halos, or alters lighting, that error propagates into all four recolored variants and degrades the compositing solve. If Gemini alters shadows, lighting, or geometry between the four background variants, the linear algebra fit degrades — the compositing equation assumes the foreground is constant across all observations. The fit error map (`__fit_error.png`) visualizes where this assumption breaks down.
 
 ## License
 
