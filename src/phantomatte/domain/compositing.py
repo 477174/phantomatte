@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from .errors import FitError
-from .models import SolveOutput
+from .models import RasterImage, SolveOutput
 
 EXPECTED_BAND_COUNT = 4
 
@@ -144,6 +144,16 @@ def solve(stack: np.ndarray, keys: Sequence[str] | None = None) -> SolveOutput:
         residual=residual,
         estimated_backgrounds=estimated_backgrounds,
     )
+
+
+def solve_rasters(images: Sequence[RasterImage], keys: Sequence[str] | None = None) -> SolveOutput:
+    """Solve from RasterImage variants (RGB/RGBA), dropping any alpha channel."""
+    return solve_images([im.pixels[..., :3] for im in images], keys=keys)
+
+
+def rgba_to_raster(out: SolveOutput) -> RasterImage:
+    """Lift a SolveOutput's RGBA result into a RasterImage."""
+    return RasterImage(pixels=out.rgba8)
 
 
 def solve_images(images: Sequence[np.ndarray], keys: Sequence[str] | None = None) -> SolveOutput:

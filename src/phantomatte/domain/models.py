@@ -7,6 +7,23 @@ import numpy as np
 
 
 @dataclass(frozen=True, slots=True)
+class RasterImage:
+    """Format-agnostic in-memory image: (H, W, 3) or (H, W, 4) uint8 array."""
+
+    pixels: np.ndarray
+
+    @property
+    def size(self) -> tuple[int, int]:
+        """(width, height) — matches PIL's Image.size convention."""
+        h, w = self.pixels.shape[:2]
+        return (w, h)
+
+    @property
+    def has_alpha(self) -> bool:
+        return self.pixels.ndim == 3 and self.pixels.shape[-1] == 4
+
+
+@dataclass(frozen=True, slots=True)
 class SolveOutput:
     """Result of the pure 4-background compositing solve.
 
