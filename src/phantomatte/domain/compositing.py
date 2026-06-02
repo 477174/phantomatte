@@ -146,6 +146,24 @@ def solve(stack: np.ndarray, keys: Sequence[str] | None = None) -> SolveOutput:
     )
 
 
+def render_checker_preview(rgba8: np.ndarray) -> np.ndarray:
+    h, w = rgba8.shape[:2]
+    checker = make_checkerboard(h, w, size=32)
+    rgb = rgba8[..., :3].astype(np.float32) / 255.0
+    a = rgba8[..., 3:4].astype(np.float32) / 255.0
+    out = rgb * a + (checker.astype(np.float32) / 255.0) * (1 - a)
+    return (np.clip(out, 0, 1) * 255).astype(np.uint8)
+
+
+def render_blue_preview(rgba8: np.ndarray) -> np.ndarray:
+    return composite_rgba_over_bg(rgba8, [85, 135, 230])
+
+
+def render_fit_error_map(residual: np.ndarray) -> np.ndarray:
+    res_norm = residual / max(float(residual.max()), 1e-9)
+    return (res_norm * 255).astype(np.uint8)
+
+
 def solve_rasters(images: Sequence[RasterImage], keys: Sequence[str] | None = None) -> SolveOutput:
     """Solve from RasterImage variants (RGB/RGBA), dropping any alpha channel."""
     return solve_images([im.pixels[..., :3] for im in images], keys=keys)

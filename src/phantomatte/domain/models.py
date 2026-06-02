@@ -75,3 +75,16 @@ class SolveOutput:
     alpha: np.ndarray              # (H, W) uint8
     residual: np.ndarray           # (H, W) float — least-squares RMS per pixel
     estimated_backgrounds: dict[str, list[int]]
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionResult:
+    """End-to-end result of alpha extraction for a single image."""
+
+    rgba: RasterImage
+    alpha: RasterImage
+    estimated_backgrounds: dict[str, list[int]]
+    classification: ColorClassification
+    checker_preview: RasterImage | None = None
+    blue_preview: RasterImage | None = None
+    fit_error_map: RasterImage | None = None
