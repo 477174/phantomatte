@@ -45,7 +45,7 @@ class BackgroundRemover:
         openai_api_key: str,
         gemini_api_key: str,
         openai_model: str = "gpt-5-nano",
-        gemini_model: str = "gemini-3.1-flash-image-preview",
+        gemini_model: str = "gemini-3.1-flash-image",
         settings: PipelineSettings | None = None,
         sink: ArtifactSinkPort | None = None,
     ) -> "BackgroundRemover":

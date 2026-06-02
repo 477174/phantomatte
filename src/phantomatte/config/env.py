@@ -62,7 +62,7 @@ def load_settings_from_env(env_file: str | Path = ".env") -> tuple[PipelineSetti
         openai_image_detail=os.getenv("OPENAI_IMAGE_DETAIL", "high").strip(),
         openai_timeout_seconds=int(os.getenv("OPENAI_TIMEOUT_SECONDS", "120")),
         gemini_model_image_edit=os.getenv(
-            "GEMINI_MODEL_IMAGE_EDIT", "gemini-3.1-flash-image-preview"
+            "GEMINI_MODEL_IMAGE_EDIT", "gemini-3.1-flash-image"
         ).strip(),
         gemini_timeout_seconds=int(os.getenv("GEMINI_TIMEOUT_SECONDS", "180")),
         input_dir=Path(os.getenv("INPUT_DIR", "input_images")).expanduser().resolve(),
