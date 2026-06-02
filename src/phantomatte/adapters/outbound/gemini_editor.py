@@ -6,6 +6,7 @@ Never leaks SDK/PIL exceptions: raises EditError instead.
 
 from __future__ import annotations
 
+import io
 from typing import Any
 
 import numpy as np
@@ -34,12 +35,32 @@ class GeminiImageEditor:
         return Image.fromarray(np.ascontiguousarray(image.pixels), mode)
 
     @staticmethod
-    def _extract_image(response: Any, error_msg: str) -> RasterImage:
+    def _coerce_to_array(generated: Any, inline_data: Any) -> np.ndarray:
+        """Normalize whatever Gemini returns into an (H,W,C) uint8 array.
+
+        ``part.as_image()`` may return a PIL image OR a ``genai.types.Image``
+        wrapper (which numpy cannot convert directly). Handle both, with a raw
+        ``inline_data.data`` bytes fallback.
+        """
+        # 1) genai Image wrapper carrying raw bytes.
+        raw = getattr(generated, "image_bytes", None)
+        if raw is None and inline_data is not None:
+            raw = getattr(inline_data, "data", None)
+        if isinstance(raw, (bytes, bytearray)):
+            with Image.open(io.BytesIO(bytes(raw))) as im:
+                return np.asarray(im.convert("RGBA" if im.mode in ("RGBA", "LA") else "RGB"), np.uint8)
+        # 2) PIL image (or anything PIL-like / array-like).
+        try:
+            return np.asarray(generated, dtype=np.uint8)
+        except (TypeError, ValueError) as exc:
+            raise EditError(f"could not read Gemini image payload: {exc}") from exc
+
+    def _extract_image(self, response: Any, error_msg: str) -> RasterImage:
         parts = getattr(response, "parts", None) or []
         for part in parts:
             if getattr(part, "inline_data", None) is not None:
                 generated = part.as_image()
-                arr = np.asarray(generated, dtype=np.uint8).copy()
+                arr = self._coerce_to_array(generated, part.inline_data).copy()
                 return RasterImage(pixels=arr)
         raise EditError(error_msg)
 

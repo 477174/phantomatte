@@ -7,6 +7,8 @@ non-design prompt.
 
 from __future__ import annotations
 
+import io
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -34,6 +36,33 @@ class _Part:
 
     def as_image(self):
         return self._image
+
+
+class _GenaiImageWrapper:
+    """Mimics genai.types.Image: NOT directly numpy-convertible; carries bytes."""
+
+    def __init__(self, pil_image):
+        buf = io.BytesIO()
+        pil_image.save(buf, format="PNG")
+        self.image_bytes = buf.getvalue()
+
+
+class _WrapperInline:
+    def __init__(self, pil_image):
+        buf = io.BytesIO()
+        pil_image.save(buf, format="PNG")
+        self.data = buf.getvalue()
+
+
+class _WrapperPart:
+    """Part whose as_image() returns a genai-style wrapper (regression: live bug)."""
+
+    def __init__(self, pil_image):
+        self.inline_data = _WrapperInline(pil_image)
+        self._wrapper = _GenaiImageWrapper(pil_image)
+
+    def as_image(self):
+        return self._wrapper
 
 
 class _Resp:
@@ -69,6 +98,18 @@ def _ok_resp():
 
 
 # ---------- recolor ----------
+
+
+def test_recolor_handles_genai_image_wrapper():
+    """Regression: real google-genai returns a types.Image wrapper (not a PIL
+    image) that numpy cannot convert directly. Caught by the I1 live run."""
+    ed = GeminiImageEditor(api_key="k", model="gemini-test")
+    ed.client = _StubClient(_Resp([_WrapperPart(Image.new("RGB", (4, 4), (1, 2, 3)))]))
+    out = ed.recolor(
+        _raster(), predominant_color="x", target=ColorTarget("green", "#00b45a"), is_design=False
+    )
+    assert isinstance(out.image, RasterImage)
+    assert out.image.pixels.shape[:2] == (4, 4)
 
 
 def test_recolor_returns_recolorresult_with_prompt():

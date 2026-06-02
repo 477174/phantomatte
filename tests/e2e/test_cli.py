@@ -71,6 +71,24 @@ def test_run_single_image_extras_flags(tmp_path):
     assert (tmp_path / "photo_manifest.json").exists()
 
 
+def test_run_single_image_extras_track_output_path(tmp_path):
+    """With -o, extras live next to the OUTPUT and share its stem (regression:
+    I1 live run revealed extras splitting across input/output locations)."""
+    img = tmp_path / "photo.png"
+    _png(img)
+    outdir = tmp_path / "results"
+    outdir.mkdir()
+    dst = outdir / "cut.png"
+    r = _run(["run", str(img), "-o", str(dst), "--alpha", "--previews", "--manifest"])
+    assert r.returncode == 0, r.stderr
+    assert dst.exists()
+    assert (outdir / "cut_alpha.png").exists()
+    assert (outdir / "cut_checker.png").exists()
+    assert (outdir / "cut_manifest.json").exists()
+    # nothing leaked next to the input
+    assert not (tmp_path / "photo_alpha.png").exists()
+
+
 def test_run_single_image_refuses_to_clobber_input(tmp_path):
     img = tmp_path / "photo.png"
     _png(img)

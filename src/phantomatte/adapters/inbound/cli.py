@@ -62,8 +62,10 @@ def _run_single(args, settings, secrets) -> int:
     result = remover.remove_background_file(src)
 
     _save(result.rgba, out)
-    stem = src.stem
+    # Extras live next to the OUTPUT and share its base stem (drop a trailing
+    # `_rgba` so the default `photo_rgba.png` yields clean `photo_alpha.png`).
     parent = out.parent
+    stem = out.stem[:-5] if out.stem.endswith("_rgba") else out.stem
     if args.alpha:
         _save(result.alpha, parent / f"{stem}_alpha.png")
     if args.previews:
