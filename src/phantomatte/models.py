@@ -1,37 +1,11 @@
+"""Legacy path-based result VO for the PIL shim (four_bg_fit.fit_from_images).
+
+The domain-side, array-based counterpart is phantomatte.domain.models.SolveOutput.
+"""
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from pathlib import Path
-
-
-@dataclass(slots=True)
-class ColorDetectionResult:
-    color_name: str
-    model: str
-    prompt: str
-    tool_name: str
-    raw_arguments: dict
-    is_graphic_design: bool = False
-    is_background_a_solid_color: bool = False
-    has_translucid_object: bool = False
-    response_id: str | None = None
-
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-
-@dataclass(slots=True)
-class GeminiEditResult:
-    color_key: str
-    color_hex: str
-    prompt: str
-    output_path: Path
-    model: str
-
-    def to_dict(self) -> dict:
-        data = asdict(self)
-        data["output_path"] = str(self.output_path)
-        return data
 
 
 @dataclass(slots=True)
