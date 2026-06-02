@@ -5,6 +5,7 @@ degrade output quality without any code-level failure. The schema is captured
 from the actual payload sent to the SDK (openai_classifier) so a refactor cannot
 silently change it.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -29,9 +30,7 @@ def test_design_prompt_template_exact():
 
 
 def test_pre_whiten_prompt_exact():
-    assert prompts.PRE_WHITEN_PROMPT == (
-        "Remove the background and let a png checkered background remain. "
-    )
+    assert prompts.PRE_WHITEN_PROMPT == ("Remove the background and let a png checkered background remain. ")
 
 
 def test_translucidness_prompt_exact():
@@ -54,8 +53,14 @@ def test_design_prompt_drops_predominant_color():
 
 def test_pre_whiten_skip_translucidness_only_for_opaque_design():
     assert prompts.build_pre_whiten_prompt(False, True) == prompts.PRE_WHITEN_PROMPT
-    assert prompts.build_pre_whiten_prompt(True, True) == prompts.PRE_WHITEN_PROMPT + prompts.TRANSLUCIDNESS_PROMPT
-    assert prompts.build_pre_whiten_prompt(False, False) == prompts.PRE_WHITEN_PROMPT + prompts.TRANSLUCIDNESS_PROMPT
+    assert (
+        prompts.build_pre_whiten_prompt(True, True)
+        == prompts.PRE_WHITEN_PROMPT + prompts.TRANSLUCIDNESS_PROMPT
+    )
+    assert (
+        prompts.build_pre_whiten_prompt(False, False)
+        == prompts.PRE_WHITEN_PROMPT + prompts.TRANSLUCIDNESS_PROMPT
+    )
 
 
 # ---------- OpenAI developer prompt + tool name ----------

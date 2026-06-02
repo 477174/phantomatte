@@ -3,6 +3,7 @@
 Adapters implement these; the core depends only on them. Structural typing via
 Protocol — adapters need not inherit.
 """
+
 from __future__ import annotations
 
 from typing import Protocol

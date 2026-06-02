@@ -3,6 +3,7 @@
 Parametrizable over any ImageCodecPort implementation. Currently runs against
 PillowCodec.
 """
+
 from __future__ import annotations
 
 import io

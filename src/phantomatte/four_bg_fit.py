@@ -4,6 +4,7 @@ Loads/aligns/saves with PIL; delegates the math to the array-only domain core.
 Output is byte-identical to the pre-refactor implementation (guarded by the A1
 golden snapshot).
 """
+
 from __future__ import annotations
 
 from pathlib import Path

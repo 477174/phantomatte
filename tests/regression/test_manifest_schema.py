@@ -1,12 +1,10 @@
 """§5.4 — batch manifest schema guard (frozen keys for downstream consumers)."""
+
 from __future__ import annotations
 
-import io
-import json
 from pathlib import Path
 
 import numpy as np
-import pytest
 from PIL import Image
 
 from phantomatte.application.settings import PipelineSettings
@@ -35,8 +33,12 @@ def _runner(tmp_path):
     )
     uc = ExtractAlphaUseCase(classifier, DeterministicEditor(), PipelineSettings())
     return BatchRunner(
-        use_case=uc, settings=PipelineSettings(), codec=PillowCodec(),
-        output_dir=tmp_path / "out", tmp_dir=tmp_path / "tmp", id_gen=_FixedId(),
+        use_case=uc,
+        settings=PipelineSettings(),
+        codec=PillowCodec(),
+        output_dir=tmp_path / "out",
+        tmp_dir=tmp_path / "tmp",
+        id_gen=_FixedId(),
     )
 
 
@@ -56,10 +58,19 @@ def test_per_image_manifest_keys(tmp_path):
     manifest = _runner(tmp_path).run(in_dir)
     img = manifest["images"][0]
     assert img["status"] == "ok"
-    assert set(img.keys()) >= {"input_path", "status", "predominant_color", "estimated_backgrounds", "final_outputs"}
+    assert set(img.keys()) >= {
+        "input_path",
+        "status",
+        "predominant_color",
+        "estimated_backgrounds",
+        "final_outputs",
+    }
     assert set(img["final_outputs"].keys()) == {"rgba", "alpha", "previews"}
     assert set(img["predominant_color"].keys()) == {
-        "color_name", "is_graphic_design", "is_background_a_solid_color", "has_translucid_object"
+        "color_name",
+        "is_graphic_design",
+        "is_background_a_solid_color",
+        "has_translucid_object",
     }
 
 

@@ -2,6 +2,7 @@
 
 The domain-side, array-based counterpart is phantomatte.domain.models.SolveOutput.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

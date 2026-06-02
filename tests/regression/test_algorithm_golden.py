@@ -11,6 +11,7 @@ Pins the numerics of the 4-background alpha solve. Two guarantees:
 
 Fixtures are produced by tests/fixtures/_generate_golden.py.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,22 +19,22 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from phantomatte.config import DEFAULT_COLOR_TARGETS
+from phantomatte.application.settings import DEFAULT_COLOR_TARGETS
 from phantomatte.four_bg_fit import fit_from_images
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden"
 
 
 def _variant_paths() -> dict[str, Path]:
-    return {key: GOLDEN / f"var_{key}.png" for key, _ in DEFAULT_COLOR_TARGETS}
+    return {t.key: GOLDEN / f"var_{t.key}.png" for t in DEFAULT_COLOR_TARGETS}
 
 
 def test_golden_fixtures_exist():
     assert (GOLDEN / "truth_rgba.png").exists()
     assert (GOLDEN / "expected_rgba.png").exists()
     assert (GOLDEN / "expected_alpha.png").exists()
-    for key, _ in DEFAULT_COLOR_TARGETS:
-        assert (GOLDEN / f"var_{key}.png").exists(), key
+    for t in DEFAULT_COLOR_TARGETS:
+        assert (GOLDEN / f"var_{t.key}.png").exists(), t.key
 
 
 def test_solver_recovers_known_alpha(tmp_path):

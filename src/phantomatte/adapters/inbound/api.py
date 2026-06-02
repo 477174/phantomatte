@@ -2,6 +2,7 @@
 
 bytes in → ExtractionResult out. No mandatory .env, no forced disk artifacts.
 """
+
 from __future__ import annotations
 
 from pathlib import Path

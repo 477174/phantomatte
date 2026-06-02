@@ -17,7 +17,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "pytest-mock>=3.14", "Pillow>=10.0.0"]
+dev = [
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+  "pytest-mock>=3.14",
+  "Pillow>=10.0.0",
+  "ruff>=0.6",
+  "mypy>=1.10",
+]
 
 [project.scripts]
 phantomatte = "phantomatte.adapters.inbound.cli:main"
@@ -31,13 +38,23 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+  "live: hits real OpenAI/Gemini APIs; skipped by default (run manually)",
+]
 
 [tool.coverage.run]
 source = ["phantomatte"]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 60
+fail_under = 75
+
+[tool.ruff]
+line-length = 110
+src = ["src"]
+
+[tool.mypy]
+ignore_missing_imports = true
 
 [tool.uv]
 package = true

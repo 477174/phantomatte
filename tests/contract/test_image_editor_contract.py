@@ -4,6 +4,7 @@ Includes the M1 prompt-string assertions (prompt assembly now lives in the
 editor adapter) and the branch-1 guard: predominant_color MUST reach the
 non-design prompt.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -72,8 +73,9 @@ def _ok_resp():
 
 def test_recolor_returns_recolorresult_with_prompt():
     ed = _editor_with(_ok_resp())
-    out = ed.recolor(_raster(), predominant_color="azul",
-                     target=ColorTarget("green", "#00b45a"), is_design=False)
+    out = ed.recolor(
+        _raster(), predominant_color="azul", target=ColorTarget("green", "#00b45a"), is_design=False
+    )
     assert isinstance(out, RecolorResult)
     assert isinstance(out.image, RasterImage)
     assert out.color_key == "green" and out.color_hex == "#00b45a"
@@ -81,33 +83,31 @@ def test_recolor_returns_recolorresult_with_prompt():
 
 def test_recolor_non_design_prompt_keeps_predominant_color():
     ed = _editor_with(_ok_resp())
-    out = ed.recolor(_raster(), predominant_color="azul",
-                     target=ColorTarget("green", "#00b45a"), is_design=False)
-    assert "azul" in out.prompt and "#00b45a" in out.prompt
-    assert out.prompt == prompts.PROMPT_TEMPLATE.format(
-        predominant_color="azul", current_color="#00b45a"
+    out = ed.recolor(
+        _raster(), predominant_color="azul", target=ColorTarget("green", "#00b45a"), is_design=False
     )
+    assert "azul" in out.prompt and "#00b45a" in out.prompt
+    assert out.prompt == prompts.PROMPT_TEMPLATE.format(predominant_color="azul", current_color="#00b45a")
 
 
 def test_recolor_design_prompt_drops_predominant_color():
     ed = _editor_with(_ok_resp())
-    out = ed.recolor(_raster(), predominant_color="azul",
-                     target=ColorTarget("pink", "#f26fb0"), is_design=True)
+    out = ed.recolor(
+        _raster(), predominant_color="azul", target=ColorTarget("pink", "#f26fb0"), is_design=True
+    )
     assert "azul" not in out.prompt and "#f26fb0" in out.prompt
 
 
 def test_recolor_no_image_part_raises_edit_error():
     ed = _editor_with(_Resp([_Part(None)]))
     with pytest.raises(EditError):
-        ed.recolor(_raster(), predominant_color="x",
-                   target=ColorTarget("green", "#00b45a"), is_design=False)
+        ed.recolor(_raster(), predominant_color="x", target=ColorTarget("green", "#00b45a"), is_design=False)
 
 
 def test_recolor_sdk_failure_wrapped():
     ed = _editor_with(RuntimeError("boom"))
     with pytest.raises(EditError):
-        ed.recolor(_raster(), predominant_color="x",
-                   target=ColorTarget("green", "#00b45a"), is_design=False)
+        ed.recolor(_raster(), predominant_color="x", target=ColorTarget("green", "#00b45a"), is_design=False)
 
 
 # ---------- pre_whiten ----------
@@ -143,8 +143,9 @@ def test_pre_whiten_no_image_raises():
 
 def test_fake_editor_recolor_and_prewhiten():
     fake = DeterministicEditor()
-    rc = fake.recolor(_raster(True), predominant_color="x",
-                      target=ColorTarget("green", "#00b45a"), is_design=False)
+    rc = fake.recolor(
+        _raster(True), predominant_color="x", target=ColorTarget("green", "#00b45a"), is_design=False
+    )
     assert isinstance(rc, RecolorResult)
     pw = fake.pre_whiten(_raster(True), has_translucid_object=False, is_graphic_design=False)
     assert isinstance(pw, PreWhitenResult)

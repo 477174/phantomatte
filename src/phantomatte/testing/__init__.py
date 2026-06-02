@@ -4,6 +4,7 @@ Used by the composition root under PHANTOMATTE_PROVIDER=fake and by the test
 suite. NOT test-only code — lives in the package so production wiring can import
 it without reaching into tests/.
 """
+
 from __future__ import annotations
 
 import numpy as np

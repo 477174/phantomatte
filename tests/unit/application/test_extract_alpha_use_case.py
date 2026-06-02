@@ -4,6 +4,7 @@ Mirrors the A3 legacy characterization (tests/regression/test_branching_truth_ta
 the use case must reproduce (effective_color, is_design, pre_whiten?) and the
 editor call args for every classification-flag combination.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -15,7 +16,6 @@ from phantomatte.application.settings import PipelineSettings
 from phantomatte.application.use_cases import ExtractAlphaUseCase
 from phantomatte.domain.models import (
     ColorClassification,
-    ColorTarget,
     ExtractionResult,
     RasterImage,
 )

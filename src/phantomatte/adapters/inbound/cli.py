@@ -6,6 +6,7 @@
   --previews / --manifest opt into extras. Refuses to clobber the input.
 - dir   -> batch mode (legacy layout, run manifest), --limit applies.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -87,7 +88,8 @@ def _run_single(args, settings, secrets) -> int:
                     },
                     "estimated_backgrounds": result.estimated_backgrounds,
                 },
-                ensure_ascii=False, indent=2,
+                ensure_ascii=False,
+                indent=2,
             ),
             encoding="utf-8",
         )

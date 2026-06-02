@@ -4,6 +4,7 @@ RasterImage in / ColorClassification out. No disk writes (the use case records
 artifacts via ArtifactSinkPort). Never leaks SDK exceptions: raises
 ClassificationError.
 """
+
 from __future__ import annotations
 
 import base64
@@ -132,10 +133,7 @@ class OpenAIColorClassifier:
 
         function_call = None
         for item in getattr(response, "output", []) or []:
-            if (
-                getattr(item, "type", None) == "function_call"
-                and getattr(item, "name", None) == TOOL_NAME
-            ):
+            if getattr(item, "type", None) == "function_call" and getattr(item, "name", None) == TOOL_NAME:
                 function_call = item
                 break
         if function_call is None:

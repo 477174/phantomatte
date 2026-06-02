@@ -14,6 +14,7 @@ backgrounds (matching the solver's compositing model), and writes:
 The variants are the regression INPUTS; expected_* are the snapshot of the
 CURRENT algorithm output and form the A1 golden the refactor must preserve.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -26,7 +27,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from phantomatte.config import DEFAULT_COLOR_TARGETS  # noqa: E402
+from phantomatte.application.settings import DEFAULT_COLOR_TARGETS  # noqa: E402
 from phantomatte.four_bg_fit import srgb_to_linear, linear_to_srgb, fit_from_images  # noqa: E402
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
@@ -85,12 +86,12 @@ def main() -> None:
     Image.fromarray(truth, "RGBA").save(GOLDEN_DIR / "truth_rgba.png")
 
     variant_paths: dict[str, Path] = {}
-    for key, hex_color in DEFAULT_COLOR_TARGETS:
-        bg = _hex_to_rgb(hex_color)
+    for target in DEFAULT_COLOR_TARGETS:
+        bg = _hex_to_rgb(target.hex)
         obs = composite_over_bg_linear(truth, bg)
-        p = GOLDEN_DIR / f"var_{key}.png"
+        p = GOLDEN_DIR / f"var_{target.key}.png"
         Image.fromarray(obs, "RGB").save(p)
-        variant_paths[key] = p
+        variant_paths[target.key] = p
 
     out = fit_from_images(
         image_paths=variant_paths,

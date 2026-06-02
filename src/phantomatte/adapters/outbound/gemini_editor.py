@@ -3,9 +3,9 @@
 RasterImage in / RasterImage out; prompt assembly lives here (prompts.py).
 Never leaks SDK/PIL exceptions: raises EditError instead.
 """
+
 from __future__ import annotations
 
-import io
 from typing import Any
 
 import numpy as np
@@ -65,9 +65,7 @@ class GeminiImageEditor:
         is_design: bool,
     ) -> RecolorResult:
         prompt = prompts.build_recolor_prompt(predominant_color, target.hex, is_design)
-        out = self._generate(
-            prompt, image, f"Gemini did not return an image for {target.key}"
-        )
+        out = self._generate(prompt, image, f"Gemini did not return an image for {target.key}")
         return RecolorResult(
             image=out,
             prompt=prompt,

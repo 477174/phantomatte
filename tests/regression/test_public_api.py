@@ -1,4 +1,5 @@
 """§5.5 — public API surface guard (semver contract)."""
+
 from __future__ import annotations
 
 import phantomatte
@@ -22,8 +23,7 @@ def test_public_exports_present():
 
 def test_background_remover_has_core_methods():
     br = phantomatte.BackgroundRemover
-    for m in ("create", "from_env", "from_components", "remove_background",
-              "remove_background_file", "save"):
+    for m in ("create", "from_env", "from_components", "remove_background", "remove_background_file", "save"):
         assert hasattr(br, m), m
 
 

@@ -1,4 +1,5 @@
 """E1 — PipelineSettings (pure config VO)."""
+
 from __future__ import annotations
 
 import dataclasses

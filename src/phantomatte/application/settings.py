@@ -1,7 +1,8 @@
 """PipelineSettings — pure configuration value object (no env, no IO)."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ..domain.models import ColorTarget
 

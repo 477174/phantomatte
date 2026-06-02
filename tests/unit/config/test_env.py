@@ -1,4 +1,5 @@
 """E2 — load_settings_from_env (composition concern; no network)."""
+
 from __future__ import annotations
 
 import pytest
@@ -10,10 +11,21 @@ from phantomatte.application.settings import PipelineSettings
 @pytest.fixture
 def clean_env(monkeypatch):
     for k in [
-        "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENAI_MODEL_COLOR", "OPENAI_IMAGE_DETAIL",
-        "OPENAI_TIMEOUT_SECONDS", "GEMINI_MODEL_IMAGE_EDIT", "GEMINI_TIMEOUT_SECONDS",
-        "INPUT_DIR", "OUTPUT_DIR", "TMP_DIR", "SUPPORTED_EXTENSIONS",
-        "SAVE_BLUE_PREVIEW", "SAVE_CHECKER_PREVIEW", "SAVE_FIT_ERROR_MAP", "OVERWRITE_OUTPUTS",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENAI_MODEL_COLOR",
+        "OPENAI_IMAGE_DETAIL",
+        "OPENAI_TIMEOUT_SECONDS",
+        "GEMINI_MODEL_IMAGE_EDIT",
+        "GEMINI_TIMEOUT_SECONDS",
+        "INPUT_DIR",
+        "OUTPUT_DIR",
+        "TMP_DIR",
+        "SUPPORTED_EXTENSIONS",
+        "SAVE_BLUE_PREVIEW",
+        "SAVE_CHECKER_PREVIEW",
+        "SAVE_FIT_ERROR_MAP",
+        "OVERWRITE_OUTPUTS",
     ]:
         monkeypatch.delenv(k, raising=False)
     return monkeypatch

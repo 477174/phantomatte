@@ -1,10 +1,10 @@
 """G1 — BackgroundRemover facade + composition root (wired with fakes)."""
+
 from __future__ import annotations
 
 import io
 
 import numpy as np
-import pytest
 from PIL import Image
 
 from phantomatte.adapters.inbound.api import BackgroundRemover
@@ -67,9 +67,13 @@ def test_remove_background_file_roundtrip(tmp_path):
 def test_build_remover_with_fake_provider(monkeypatch):
     monkeypatch.setenv("PHANTOMATTE_PROVIDER", "fake")
     secrets = Secrets(
-        openai_api_key="x", gemini_api_key="x", openai_model_color="m",
-        openai_image_detail="high", openai_timeout_seconds=1,
-        gemini_model_image_edit="m", gemini_timeout_seconds=1,
+        openai_api_key="x",
+        gemini_api_key="x",
+        openai_model_color="m",
+        openai_image_detail="high",
+        openai_timeout_seconds=1,
+        gemini_model_image_edit="m",
+        gemini_timeout_seconds=1,
         input_dir=__import__("pathlib").Path("."),
         output_dir=__import__("pathlib").Path("."),
         tmp_dir=__import__("pathlib").Path("."),

@@ -1,4 +1,5 @@
 """NoopSink — ArtifactSinkPort null object (zero IO). Default for library use."""
+
 from __future__ import annotations
 
 from ...domain.models import RasterImage

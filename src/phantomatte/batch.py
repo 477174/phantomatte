@@ -5,6 +5,7 @@ RecolorExtractionPipeline, but delegates the actual extraction to
 ExtractAlphaUseCase. Batch artifact names keep the legacy DOUBLE underscore
 (__alpha, __checker, ...) for backwards compatibility.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,7 @@ from PIL import Image
 
 from .application.settings import PipelineSettings
 from .application.use_cases import ExtractAlphaUseCase
-from .domain.models import ExtractionResult, RasterImage
+from .domain.models import RasterImage
 from .adapters.outbound.clock import UuidIdGenerator
 
 
@@ -57,7 +58,8 @@ class BatchRunner:
     def _iter_images(self, input_dir: Path) -> list[Path]:
         input_dir = input_dir.resolve()
         files = [
-            p for p in input_dir.iterdir()
+            p
+            for p in input_dir.iterdir()
             if p.is_file() and p.suffix.lower() in self._settings.supported_extensions
         ]
         return sorted(files)

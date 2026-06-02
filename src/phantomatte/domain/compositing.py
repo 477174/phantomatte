@@ -4,6 +4,7 @@ Extracted verbatim (operation order preserved) from the original
 ``four_bg_fit.py`` so that the PIL shim produces byte-identical output. Operates
 on numpy arrays only — no PIL, no Path, no IO.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -75,9 +76,7 @@ def solve(stack: np.ndarray, keys: Sequence[str] | None = None) -> SolveOutput:
               defaults to the 4 canonical keys.
     """
     if stack.ndim != 4 or stack.shape[0] != EXPECTED_BAND_COUNT or stack.shape[-1] != 3:
-        raise FitError(
-            f"solve expects a (4, H, W, 3) uint8 stack, got shape {stack.shape!r}"
-        )
+        raise FitError(f"solve expects a (4, H, W, 3) uint8 stack, got shape {stack.shape!r}")
     if keys is None:
         keys = ("light_gray", "dark_gray", "green", "pink")
     if len(keys) != stack.shape[0]:
@@ -126,17 +125,16 @@ def solve(stack: np.ndarray, keys: Sequence[str] | None = None) -> SolveOutput:
     y_hat = x @ a_matrix.T
     residual = np.sqrt(np.mean((y - y_hat) ** 2, axis=1)).reshape(h, w)
 
-    rgba = np.dstack([
-        linear_to_srgb(f_rgb).reshape(h, w, 3),
-        alpha_clipped.reshape(h, w, 1),
-    ])
+    rgba = np.dstack(
+        [
+            linear_to_srgb(f_rgb).reshape(h, w, 3),
+            alpha_clipped.reshape(h, w, 1),
+        ]
+    )
     rgba8 = (np.clip(rgba, 0, 1) * 255).astype(np.uint8)
     alpha8 = (alpha_clipped.reshape(h, w) * 255).astype(np.uint8)
 
-    estimated_backgrounds = {
-        key: [int(v) for v in bg_rgb[idx].tolist()]
-        for idx, key in enumerate(keys)
-    }
+    estimated_backgrounds = {key: [int(v) for v in bg_rgb[idx].tolist()] for idx, key in enumerate(keys)}
 
     return SolveOutput(
         rgba8=rgba8,

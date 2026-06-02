@@ -3,6 +3,7 @@
 Normalizes any decodable input to an RGB/RGBA uint8 RasterImage and never lets a
 raw PIL exception cross the port boundary (raises CodecError instead).
 """
+
 from __future__ import annotations
 
 import io

@@ -7,6 +7,7 @@ Library entry point:
     result = remover.remove_background_file("in.jpg")
     remover.save(result, "out.png")
 """
+
 from .adapters.inbound.api import BackgroundRemover
 from .application.settings import PipelineSettings
 from .domain import errors
@@ -20,9 +21,7 @@ from .domain.models import (
 
 def remove_background(data: bytes, *, openai_api_key: str, gemini_api_key: str) -> ExtractionResult:
     """One-shot convenience: bytes in -> ExtractionResult out."""
-    remover = BackgroundRemover.create(
-        openai_api_key=openai_api_key, gemini_api_key=gemini_api_key
-    )
+    remover = BackgroundRemover.create(openai_api_key=openai_api_key, gemini_api_key=gemini_api_key)
     return remover.remove_background(data)
 
 

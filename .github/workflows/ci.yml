@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync (dev extras)
+        run: uv sync --extra dev
+
+      - name: Lint (ruff)
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+
+      - name: Type-check core (mypy, non-strict)
+        run: uv run mypy src/phantomatte/domain src/phantomatte/application src/phantomatte/composition.py
+
+      - name: Tests (offline)
+        run: uv run pytest -m "not live"
+
+      - name: Coverage — core (domain + application) >= 90
+        run: |
+          uv run coverage run -m pytest -m "not live"
+          uv run coverage report \
+            --include="*/phantomatte/domain/*,*/phantomatte/application/*" \
+            --fail-under=90
+
+      - name: Coverage — overall >= 75
+        run: uv run coverage report --include="*/phantomatte/*" --fail-under=75

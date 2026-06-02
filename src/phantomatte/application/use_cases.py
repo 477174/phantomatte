@@ -4,9 +4,9 @@ Reproduces the legacy 2-way branch (see A3 truth table) but operates on
 RasterImage in / ExtractionResult out. Filesystem layout, run-ids, and manifests
 are NOT here — they belong to the batch driving adapter.
 """
+
 from __future__ import annotations
 
-import numpy as np
 
 from ..domain import compositing
 from ..domain.models import ColorClassification, ExtractionResult, RasterImage

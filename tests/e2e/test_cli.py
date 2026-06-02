@@ -1,14 +1,13 @@
 """H1/H2 — CLI e2e via subprocess with the fake provider."""
+
 from __future__ import annotations
 
-import io
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
-import pytest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,7 +31,10 @@ def _run(args, env_extra=None, cwd=None):
         env.update(env_extra)
     return subprocess.run(
         [sys.executable, "-m", "phantomatte", *args],
-        capture_output=True, text=True, env=env, cwd=cwd or ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=cwd or ROOT,
     )
 
 
@@ -89,9 +91,13 @@ def test_run_dir_batch(tmp_path):
     _png(in_dir / "b.png")
     out_dir = tmp_path / "out"
     tmp_dir = tmp_path / "tmp"
-    r = _run(["run", str(in_dir)], env_extra={
-        "OUTPUT_DIR": str(out_dir), "TMP_DIR": str(tmp_dir),
-    })
+    r = _run(
+        ["run", str(in_dir)],
+        env_extra={
+            "OUTPUT_DIR": str(out_dir),
+            "TMP_DIR": str(tmp_dir),
+        },
+    )
     assert r.returncode == 0, r.stderr
     # final RGBA outputs for both images
     assert (out_dir / "final_rgba" / "a.png").exists()
@@ -107,8 +113,13 @@ def test_bare_run_defaults_to_input_dir(tmp_path):
     _png(in_dir / "a.png")
     out_dir = tmp_path / "out"
     tmp_dir = tmp_path / "tmp"
-    r = _run(["run"], env_extra={
-        "INPUT_DIR": str(in_dir), "OUTPUT_DIR": str(out_dir), "TMP_DIR": str(tmp_dir),
-    })
+    r = _run(
+        ["run"],
+        env_extra={
+            "INPUT_DIR": str(in_dir),
+            "OUTPUT_DIR": str(out_dir),
+            "TMP_DIR": str(tmp_dir),
+        },
+    )
     assert r.returncode == 0, r.stderr
     assert (out_dir / "final_rgba" / "a.png").exists()

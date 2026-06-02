@@ -1,4 +1,5 @@
 """B1/B4 — pure domain compositing solve (arrays only, no PIL/Path)."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from phantomatte.config import DEFAULT_COLOR_TARGETS
+from phantomatte.application.settings import DEFAULT_COLOR_TARGETS
 from phantomatte.domain import compositing
 from phantomatte.domain.errors import FitError
 from phantomatte.domain.models import SolveOutput
@@ -17,8 +18,8 @@ GOLDEN = Path(__file__).resolve().parents[2] / "fixtures" / "golden"
 
 def _golden_stack() -> np.ndarray:
     imgs = []
-    for key, _ in DEFAULT_COLOR_TARGETS:
-        im = Image.open(GOLDEN / f"var_{key}.png").convert("RGB")
+    for t in DEFAULT_COLOR_TARGETS:
+        im = Image.open(GOLDEN / f"var_{t.key}.png").convert("RGB")
         imgs.append(np.asarray(im, dtype=np.uint8))
     return np.stack(imgs, axis=0)  # (K,H,W,3)
 
@@ -33,7 +34,7 @@ def test_solve_returns_solveoutput_with_array_fields():
     assert out.rgba8.shape == (h, w, 4) and out.rgba8.dtype == np.uint8
     assert out.alpha.shape == (h, w) and out.alpha.dtype == np.uint8
     assert out.residual.shape == (h, w)
-    assert set(out.estimated_backgrounds.keys()) == {k for k, _ in DEFAULT_COLOR_TARGETS}
+    assert set(out.estimated_backgrounds.keys()) == {t.key for t in DEFAULT_COLOR_TARGETS}
 
 
 def test_solve_recovers_known_alpha():
@@ -79,10 +80,13 @@ def test_solve_handles_single_pixel_without_nan():
 
 
 def test_solve_resizes_mismatched_variants():
-    base = [np.asarray(Image.open(GOLDEN / f"var_{k}.png").convert("RGB"), np.uint8)
-            for k, _ in DEFAULT_COLOR_TARGETS]
+    base = [
+        np.asarray(Image.open(GOLDEN / f"var_{t.key}.png").convert("RGB"), np.uint8)
+        for t in DEFAULT_COLOR_TARGETS
+    ]
     # Shrink one variant; solve must reconcile sizes rather than crash.
     odd = np.asarray(Image.fromarray(base[1]).resize((32, 32)), np.uint8)
-    out = compositing.solve_images([base[0], odd, base[2], base[3]],
-                                    keys=[k for k, _ in DEFAULT_COLOR_TARGETS])
+    out = compositing.solve_images(
+        [base[0], odd, base[2], base[3]], keys=[t.key for t in DEFAULT_COLOR_TARGETS]
+    )
     assert out.alpha.shape == base[0].shape[:2]

@@ -83,23 +83,66 @@ Suggested models:
 - `OPENAI_MODEL_COLOR=gpt-5-nano`
 - `GEMINI_MODEL_IMAGE_EDIT=gemini-3.1-flash-image-preview`
 
-## Usage
+## Usage (CLI)
 
-Place images in `input_images/` and run:
+The `run` command auto-detects whether its argument is a **file** (single-image
+mode) or a **directory** (batch mode). With no argument it falls back to
+`INPUT_DIR` — so the original batch invocation is unchanged.
 
-```bash
-uv run phantomatte run
-```
-
-With options:
+**Single image** — writes `<stem>_rgba.png` next to the input by default:
 
 ```bash
-uv run phantomatte run --input-dir input_images --limit 5
+uv run phantomatte run path/to/photo.jpg
+uv run phantomatte run path/to/photo.jpg -o out.png
+uv run phantomatte run path/to/photo.jpg --alpha --previews --manifest
 ```
+
+Single-image flags are opt-in: `--alpha` (grayscale matte), `--previews`
+(checker/blue/fit-error), `--manifest` (JSON). The tool refuses to overwrite the
+input file.
+
+**Batch** — process a folder (default `input_images/`):
+
+```bash
+uv run phantomatte run                              # uses INPUT_DIR
+uv run phantomatte run input_images --limit 5
+```
+
+## Usage (library)
+
+phantomatte is also a reusable background-remover library — `bytes in → RGBA
+out`, no `.env` required:
+
+```python
+from phantomatte import BackgroundRemover
+
+remover = BackgroundRemover.create(
+    openai_api_key="...", gemini_api_key="..."
+)
+result = remover.remove_background_file("wine_glass.jpg")
+remover.save(result, "wine_glass.png")          # RGBA with true translucency
+
+# or stay fully in memory:
+rgba = result.rgba.pixels                        # numpy (H, W, 4) uint8
+alpha = result.alpha.pixels                      # numpy (H, W) uint8
+```
+
+Construct from environment instead of explicit keys with
+`BackgroundRemover.from_env()`. The public surface is `BackgroundRemover`,
+`remove_background`, `RasterImage`, `ExtractionResult`, `ColorClassification`,
+`ColorTarget`, `PipelineSettings`, and `errors`.
+
+### Architecture
+
+The codebase follows a hexagonal (ports & adapters) layout: a pure
+`domain` core (the numpy compositing solve — no IO/SDK imports) and an
+`application` use case talk only to ports; concrete OpenAI/Gemini/Pillow
+adapters are wired at a single composition root. The CLI and the library facade
+are two driving adapters over the same core.
 
 ## Outputs
 
-For each input image `<stem>.ext`, the pipeline produces:
+**Batch mode** — for each input image `<stem>.ext`:
 
 | File | Description |
 |---|---|
@@ -108,6 +151,9 @@ For each input image `<stem>.ext`, the pipeline produces:
 | `output_images/previews/<stem>__checker.png` | Foreground composited over checkerboard |
 | `output_images/previews/<stem>__blue.png` | Foreground composited over blue background |
 | `output_images/previews/<stem>__fit_error.png` | Residual error heatmap from the least-squares fit |
+
+**Single-image mode** uses single-underscore names next to the output
+(`<stem>_rgba.png`, `<stem>_alpha.png`, `<stem>_checker.png`, etc.).
 
 ## Limitations
 

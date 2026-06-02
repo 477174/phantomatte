@@ -3,21 +3,16 @@
 Moved here from gemini_edit/openai_color during the hexagonal refactor; values
 are byte-for-byte identical to the originals.
 """
+
 from __future__ import annotations
 
 # ---- Gemini image-edit prompts ----
 
-PROMPT_TEMPLATE = (
-    "In this design change the color {predominant_color} to {current_color}."
-)
+PROMPT_TEMPLATE = "In this design change the color {predominant_color} to {current_color}."
 
-DESIGN_PROMPT_TEMPLATE = (
-    "Change the background to {current_color} opaque. "
-)
+DESIGN_PROMPT_TEMPLATE = "Change the background to {current_color} opaque. "
 
-PRE_WHITEN_PROMPT = (
-    "Remove the background and let a png checkered background remain. "
-)
+PRE_WHITEN_PROMPT = "Remove the background and let a png checkered background remain. "
 
 TRANSLUCIDNESS_PROMPT = (
     "Consider making it realistic for objects that aren't totally opaque or translucid, "

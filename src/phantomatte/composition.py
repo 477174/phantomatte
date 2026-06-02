@@ -4,13 +4,14 @@ Honors PHANTOMATTE_PROVIDER:
   - "fake" → deterministic offline providers (from phantomatte.testing)
   - unset / "live" / anything else → real OpenAI + Gemini adapters
 """
+
 from __future__ import annotations
 
 import os
 
 from .adapters.inbound.api import BackgroundRemover
 from .adapters.outbound.pillow_codec import PillowCodec
-from .application.ports import ArtifactSinkPort
+from .application.ports import ArtifactSinkPort, ColorClassifierPort, ImageEditorPort
 from .application.settings import PipelineSettings
 from .config.env import Secrets
 
@@ -21,6 +22,8 @@ def build_remover(
     sink: ArtifactSinkPort | None = None,
 ) -> BackgroundRemover:
     provider = os.getenv("PHANTOMATTE_PROVIDER", "live").strip().lower()
+    classifier: ColorClassifierPort
+    editor: ImageEditorPort
 
     if provider == "fake":
         from .domain.models import ColorClassification
@@ -49,6 +52,4 @@ def build_remover(
             model=secrets.gemini_model_image_edit,
         )
 
-    return BackgroundRemover.from_components(
-        classifier, editor, settings, sink=sink, codec=PillowCodec()
-    )
+    return BackgroundRemover.from_components(classifier, editor, settings, sink=sink, codec=PillowCodec())

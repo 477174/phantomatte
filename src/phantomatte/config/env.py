@@ -2,6 +2,7 @@
 
 This is the ONLY place that reads env/.env for the new architecture. No network.
 """
+
 from __future__ import annotations
 
 import os
@@ -44,9 +45,7 @@ def load_settings_from_env(env_file: str | Path = ".env") -> tuple[PipelineSetti
         raise ValueError("GEMINI_API_KEY is required")
 
     raw_exts = os.getenv("SUPPORTED_EXTENSIONS", ".png,.jpg,.jpeg,.webp")
-    supported_extensions = tuple(
-        ext.strip().lower() for ext in raw_exts.split(",") if ext.strip()
-    )
+    supported_extensions = tuple(ext.strip().lower() for ext in raw_exts.split(",") if ext.strip())
 
     settings = PipelineSettings(
         color_targets=DEFAULT_COLOR_TARGETS,

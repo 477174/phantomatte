@@ -1,4 +1,5 @@
 """Typed domain errors. Adapters must never leak SDK/PIL exceptions across a port."""
+
 from __future__ import annotations
 
 

@@ -1,4 +1,5 @@
 """D1 — ColorClassifierPort contract (real adapter w/ stubbed SDK + fake)."""
+
 from __future__ import annotations
 
 import json
@@ -48,9 +49,7 @@ class _StubClient:
 
 
 def _classifier_with(resp, secrets=None):
-    clf = OpenAIColorClassifier(
-        api_key="k", model="gpt-test", image_detail="high", timeout_seconds=10
-    )
+    clf = OpenAIColorClassifier(api_key="k", model="gpt-test", image_detail="high", timeout_seconds=10)
     clf.client = _StubClient(resp)
     return clf
 

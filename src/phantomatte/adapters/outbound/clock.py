@@ -1,4 +1,5 @@
 """ClockPort / IdPort implementations (injectable for deterministic tests)."""
+
 from __future__ import annotations
 
 import uuid
