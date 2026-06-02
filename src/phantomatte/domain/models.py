@@ -24,6 +24,46 @@ class RasterImage:
 
 
 @dataclass(frozen=True, slots=True)
+class ColorClassification:
+    """Result of color/flag classification (provider-agnostic)."""
+
+    color_name: str
+    is_graphic_design: bool = False
+    is_background_a_solid_color: bool = False
+    has_translucid_object: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ColorTarget:
+    """A recolor background target. Only ``hex`` reaches the prompt; ``key`` is a
+    filename/artifact tag only."""
+
+    key: str
+    hex: str
+
+
+@dataclass(frozen=True, slots=True)
+class RecolorResult:
+    """Editor recolor output + the assembled prompt (so callers can record it
+    without re-deriving prompt logic)."""
+
+    image: "RasterImage"
+    prompt: str
+    color_key: str
+    color_hex: str
+    model: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreWhitenResult:
+    """Editor pre-whiten output + the assembled prompt."""
+
+    image: "RasterImage"
+    prompt: str
+    model: str
+
+
+@dataclass(frozen=True, slots=True)
 class SolveOutput:
     """Result of the pure 4-background compositing solve.
 
