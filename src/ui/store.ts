@@ -1,0 +1,171 @@
+// Zustand store — app state + BYOK keys + flow-builder settings + live run state
+// driven by the EventBus.
+
+import { create } from "zustand";
+import type { PipelineEvent, Stage } from "@/events/events.ts";
+import type { EventBusPort } from "@/events/eventBus.ts";
+import { defaultSettings, type PipelineSettings } from "@/application/settings.ts";
+import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage } from "@/domain/models.ts";
+import type { Branch } from "@/domain/pipeline.ts";
+
+const KEYS_LS = "phantomatte.keys";
+const SETTINGS_LS = "phantomatte.settings";
+
+export interface Keys {
+  openai: string;
+  gemini: string;
+}
+
+export interface StageLog {
+  type: string;
+  at: number;
+  detail?: string;
+}
+
+interface RunState {
+  running: boolean;
+  cancelled: boolean;
+  failedStage: Stage | null;
+  error: string | null;
+  classification: (ColorClassification & { rawArguments?: unknown; prompt?: string }) | null;
+  branch: Branch | null;
+  branchReason: string | null;
+  preWhiten: { image: RasterImage; prompt: string } | null;
+  variants: Array<{ target: ColorTarget; image: RasterImage; prompt: string }>;
+  solveFraction: number;
+  estimatedBackgrounds: Record<string, [number, number, number]> | null;
+  result: ExtractionResult | null;
+  events: StageLog[];
+}
+
+const emptyRun = (): RunState => ({
+  running: false,
+  cancelled: false,
+  failedStage: null,
+  error: null,
+  classification: null,
+  branch: null,
+  branchReason: null,
+  preWhiten: null,
+  variants: [],
+  solveFraction: 0,
+  estimatedBackgrounds: null,
+  result: null,
+  events: [],
+});
+
+interface AppStore {
+  keys: Keys;
+  hasKeys: boolean;
+  settings: PipelineSettings;
+  inputImage: RasterImage | null;
+  run: RunState;
+  setKeys: (k: Keys) => void;
+  clearKeys: () => void;
+  setSettings: (fn: (s: PipelineSettings) => PipelineSettings) => void;
+  setInputImage: (img: RasterImage | null) => void;
+  startRun: () => void;
+  applyEvent: (e: PipelineEvent) => void;
+  resetRun: () => void;
+}
+
+function loadKeys(): Keys {
+  try {
+    return { openai: "", gemini: "", ...JSON.parse(localStorage.getItem(KEYS_LS) || "{}") };
+  } catch {
+    return { openai: "", gemini: "" };
+  }
+}
+function loadSettings(): PipelineSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_LS);
+    return raw ? { ...defaultSettings(), ...JSON.parse(raw) } : defaultSettings();
+  } catch {
+    return defaultSettings();
+  }
+}
+
+export const useStore = create<AppStore>((set, get) => ({
+  keys: loadKeys(),
+  hasKeys: !!(loadKeys().openai && loadKeys().gemini),
+  settings: loadSettings(),
+  inputImage: null,
+  run: emptyRun(),
+
+  setKeys: (k) => {
+    localStorage.setItem(KEYS_LS, JSON.stringify(k));
+    set({ keys: k, hasKeys: !!(k.openai && k.gemini) });
+  },
+  clearKeys: () => {
+    localStorage.removeItem(KEYS_LS);
+    set({ keys: { openai: "", gemini: "" }, hasKeys: false });
+  },
+  setSettings: (fn) => {
+    const next = fn(get().settings);
+    localStorage.setItem(SETTINGS_LS, JSON.stringify(next));
+    set({ settings: next });
+  },
+  setInputImage: (img) => set({ inputImage: img, run: emptyRun() }),
+  startRun: () => set({ run: { ...emptyRun(), running: true } }),
+  resetRun: () => set({ run: emptyRun() }),
+
+  applyEvent: (e) =>
+    set((state) => {
+      const run = { ...state.run, events: [...state.run.events, { type: e.type, at: Date.now(), detail: describe(e) }] };
+      switch (e.type) {
+        case "ClassificationCompleted":
+          run.classification = { ...e.classification, rawArguments: e.rawArguments, prompt: e.prompt };
+          break;
+        case "BranchSelected":
+          run.branch = e.branch;
+          run.branchReason = e.reason;
+          break;
+        case "PreWhitenCompleted":
+          run.preWhiten = { image: e.image, prompt: e.prompt };
+          break;
+        case "RecolorCompleted":
+          run.variants = [...run.variants, { target: e.target, image: e.image, prompt: e.prompt }];
+          break;
+        case "SolveProgress":
+          run.solveFraction = e.fraction;
+          break;
+        case "SolveCompleted":
+          run.estimatedBackgrounds = e.solveOutput.estimatedBackgrounds;
+          break;
+        case "PipelineCompleted":
+          run.result = e.result;
+          run.running = false;
+          break;
+        case "PipelineFailed":
+          run.failedStage = e.stage;
+          run.error = e.error;
+          run.running = false;
+          break;
+        case "PipelineCancelled":
+          run.cancelled = true;
+          run.running = false;
+          break;
+      }
+      return { run };
+    }),
+}));
+
+function describe(e: PipelineEvent): string | undefined {
+  switch (e.type) {
+    case "BranchSelected":
+      return `${e.branch}: ${e.reason}`;
+    case "RecolorStarted":
+      return e.target.key;
+    case "ProviderRetry":
+      return `${e.stage} attempt ${e.attempt} (${e.reason})`;
+    case "PipelineFailed":
+      return `${e.stage}: ${e.error}`;
+    default:
+      return undefined;
+  }
+}
+
+/** Wire a bus to the store (call once per run). */
+export function subscribeBus(bus: EventBusPort): () => void {
+  return bus.on("*", (e) => useStore.getState().applyEvent(e));
+}
