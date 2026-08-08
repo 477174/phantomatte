@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// A 1x1 red PNG (base64) reused as every mocked image response.
+// A 16x16 PNG (base64) reused as input + every mocked image response.
 const PNG_1x1 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVR4nGM8YWT0n4ECwESJ5lEDRg0YNWAwGQAADokCS7i+WV0AAAAASUVORK5CYII=";
 
 function classificationResponse(overrides: Record<string, unknown> = {}) {
   return {
@@ -45,10 +45,14 @@ async function setKeysAndUpload(page: Page) {
   await page.getByLabel("OpenAI API key").fill("sk-e2e");
   await page.getByLabel("Gemini API key").fill("AIza-e2e");
   await page.getByRole("button", { name: "Save keys" }).click();
+  await expect(page.getByRole("button", { name: /keys ✓/i })).toBeVisible();
 
-  // upload via the hidden file input
+  // upload via the hidden file input, then wait for the async decode to land
   const png = Buffer.from(PNG_1x1, "base64");
   await page.setInputFiles('input[type="file"]', { name: "test.png", mimeType: "image/png", buffer: png });
+  // wait for the async decode to populate inputImage (dropzone shows dimensions)
+  await expect(page.getByText(/\d+×\d+/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled();
 }
 
 test("VERIFY-1: built bundle mounts under the Pages base path", async ({ page }) => {

@@ -2,13 +2,14 @@ import type { RasterImage } from "@/domain/models.ts";
 
 /** Paint a RasterImage into a canvas element. */
 export function drawRaster(canvas: HTMLCanvasElement, img: RasterImage): void {
+  if (!img.width || !img.height) return;
   canvas.width = img.width;
   canvas.height = img.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const rgba = new Uint8ClampedArray(img.width * img.height * 4);
   if (img.channels === 4) {
-    rgba.set(img.data);
+    rgba.set(img.data.subarray(0, rgba.length));
   } else {
     for (let i = 0; i < img.width * img.height; i++) {
       rgba[i * 4] = img.data[i * 3];

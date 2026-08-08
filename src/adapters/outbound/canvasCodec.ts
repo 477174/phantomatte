@@ -27,11 +27,16 @@ export class CanvasCodec implements ImageCodecPort {
     try {
       const blob = new Blob([bytes as BlobPart]);
       const bmp = await createImageBitmap(blob);
-      const { ctx } = makeCanvas(bmp.width, bmp.height);
+      const width = bmp.width;
+      const height = bmp.height;
+      const { ctx } = makeCanvas(width, height);
       ctx.drawImage(bmp, 0, 0);
-      const id = ctx.getImageData(0, 0, bmp.width, bmp.height);
-      bmp.close?.();
-      return { width: bmp.width, height: bmp.height, channels: 4, data: new Uint8Array(id.data.buffer.slice(0)) };
+      const id = ctx.getImageData(0, 0, width, height);
+      bmp.close?.(); // must read width/height BEFORE close (close zeroes them)
+      // Copy via a byte view honoring the ImageData's offset/length (buffer may
+      // be shared/offset — slicing the raw buffer can go out of bounds).
+      const src = new Uint8Array(id.data.buffer, id.data.byteOffset, id.data.byteLength);
+      return { width, height, channels: 4, data: src.slice() };
     } catch (err) {
       throw new CodecError(`decode failed: ${(err as Error).message}`);
     }
