@@ -71,7 +71,7 @@ describe("ExtractAlphaUseCase", () => {
   it("emits the full event sequence in order", async () => {
     const { uc, events } = wire(defaultSettings(), clf({ isGraphicDesign: false, isBackgroundASolidColor: true }));
     await uc.execute(truthRaster());
-    const types = events.map((e) => e.type);
+    const types: string[] = events.map((e) => e.type);
     const idx = (t: string) => types.indexOf(t);
     expect(idx("PipelineStarted")).toBeLessThan(idx("ClassificationCompleted"));
     expect(idx("ClassificationCompleted")).toBeLessThan(idx("BranchSelected"));

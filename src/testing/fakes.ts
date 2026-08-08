@@ -22,7 +22,9 @@ import type {
 
 export class ScriptedClassifier implements ColorClassifierPort {
   constructor(private readonly classification: ColorClassification) {}
-  async classify(): Promise<ClassificationResult> {
+  async classify(_image?: RasterImage, _signal?: AbortSignal): Promise<ClassificationResult> {
+    void _image;
+    void _signal;
     return { ...this.classification, rawArguments: { scripted: true }, prompt: "fake-developer" };
   }
 }
@@ -32,7 +34,13 @@ export class ScriptedClassifier implements ColorClassifierPort {
 export class DeterministicEditor implements ImageEditorPort {
   constructor(public readonly model = "fake-editor") {}
 
-  async preWhiten(image: RasterImage): Promise<PreWhitenResult> {
+  async preWhiten(
+    image: RasterImage,
+    _opts?: { hasTranslucidObject: boolean; isGraphicDesign: boolean },
+    _signal?: AbortSignal,
+  ): Promise<PreWhitenResult> {
+    void _opts;
+    void _signal;
     let out: RasterImage;
     if (image.channels === 4) {
       out = { ...image, data: image.data.slice() };
@@ -49,7 +57,12 @@ export class DeterministicEditor implements ImageEditorPort {
     return { image: out, prompt: "fake-prewhiten", model: this.model };
   }
 
-  async recolor(image: RasterImage, opts: { target: ColorTarget }): Promise<RecolorResult> {
+  async recolor(
+    image: RasterImage,
+    opts: { predominantColor: string; target: ColorTarget; isDesign: boolean; promptOverride?: string },
+    _signal?: AbortSignal,
+  ): Promise<RecolorResult> {
+    void _signal;
     const { width: w, height: h } = image;
     const bg = hexToRgb(opts.target.hex).map((v) => srgbToLinear(v / 255));
     const out = new Uint8Array(w * h * 3);
@@ -92,7 +105,8 @@ export class MemorySink implements ArtifactSinkPort {
   async recordJson(key: string, payload: unknown): Promise<void> {
     this.jsonCalls.push([key, payload]);
   }
-  async recordImage(key: string): Promise<void> {
+  async recordImage(key: string, _image: RasterImage): Promise<void> {
+    void _image;
     this.imageCalls.push(key);
   }
 }

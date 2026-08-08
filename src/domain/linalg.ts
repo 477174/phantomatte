@@ -88,5 +88,15 @@ export function inverse(m: Mat): Mat {
 export function pinv(a: Mat): Mat {
   const at = transpose(a);
   const ata = matmul(at, a);
-  return matmul(inverse(ata), at);
+  try {
+    return matmul(inverse(ata), at);
+  } catch {
+    // Rank-deficient AᵀA (e.g. degenerate all-opaque input where numpy's SVD
+    // pinv would also be ill-conditioned). Add a tiny Tikhonov ridge so the app
+    // never crashes; real images (with a visible background border) never hit
+    // this path — the golden-fixture tests exercise the exact (ridge-free) path.
+    const n = ata.rows;
+    for (let i = 0; i < n; i++) ata.data[i * n + i] += 1e-8;
+    return matmul(inverse(ata), at);
+  }
 }
