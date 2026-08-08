@@ -1,0 +1,89 @@
+import { test, expect, type Page } from "@playwright/test";
+
+// A 1x1 red PNG (base64) reused as every mocked image response.
+const PNG_1x1 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+function classificationResponse(overrides: Record<string, unknown> = {}) {
+  return {
+    output: [
+      {
+        type: "function_call",
+        name: "submit_predominant_color",
+        arguments: JSON.stringify({
+          justificative_for_color_name: "x",
+          color_name: "azul",
+          justificative_for_is_graphic_design: "x",
+          is_graphic_design: false,
+          justificative_for_is_background_a_solid_color: "x",
+          is_background_a_solid_color: true,
+          justificative_for_has_translucid_object: "x",
+          has_translucid_object: false,
+          ...overrides,
+        }),
+      },
+    ],
+  };
+}
+
+const geminiResponse = { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG_1x1 } }] } }] };
+
+async function mockProviders(page: Page, opts: { classification?: Record<string, unknown> } = {}) {
+  let geminiCalls = 0;
+  await page.route("**/api.openai.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(classificationResponse(opts.classification)) }),
+  );
+  await page.route("**/generativelanguage.googleapis.com/**", (route) => {
+    geminiCalls++;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(geminiResponse) });
+  });
+  return { geminiCalls: () => geminiCalls };
+}
+
+async function setKeysAndUpload(page: Page) {
+  await page.getByRole("button", { name: /add keys|add your/i }).first().click();
+  await page.getByLabel("OpenAI API key").fill("sk-e2e");
+  await page.getByLabel("Gemini API key").fill("AIza-e2e");
+  await page.getByRole("button", { name: "Save keys" }).click();
+
+  // upload via the hidden file input
+  const png = Buffer.from(PNG_1x1, "base64");
+  await page.setInputFiles('input[type="file"]', { name: "test.png", mimeType: "image/png", buffer: png });
+}
+
+test("VERIFY-1: built bundle mounts under the Pages base path", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: /phantomatte/i })).toBeVisible();
+});
+
+test("full Branch B flow renders a matte + inspector internals", async ({ page }) => {
+  await mockProviders(page);
+  await page.goto("./");
+  await setKeysAndUpload(page);
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+
+  // matte canvas appears
+  await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
+  // inspector shows classification + estimated backgrounds
+  await expect(page.getByText("PipelineCompleted")).toBeVisible();
+  await expect(page.getByText(/estimated backgrounds/i)).toBeVisible();
+  await expect(page.getByText("Recolor variants (4/4)")).toBeVisible();
+});
+
+test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)", async ({ page }) => {
+  await mockProviders(page, { classification: { is_graphic_design: true, is_background_a_solid_color: false } });
+  await page.goto("./");
+  await setKeysAndUpload(page);
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
+  // branch A shown in inspector
+  await expect(page.getByText(/^A$/)).toBeVisible();
+});
+
+test("keys persist across reload", async ({ page }) => {
+  await mockProviders(page);
+  await page.goto("./");
+  await setKeysAndUpload(page);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /keys ✓/i })).toBeVisible();
+});

@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import globals from "globals";
 import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 import importPlugin from "eslint-plugin-import";
@@ -11,10 +12,12 @@ export default [
     languageOptions: {
       parser: tsparser,
       parserOptions: { ecmaVersion: "latest", sourceType: "module", ecmaFeatures: { jsx: true } },
-      globals: { window: "readonly", document: "readonly", console: "readonly", self: "readonly" },
+      globals: { ...globals.browser, ...globals.node, ...globals.worker },
     },
     plugins: { "@typescript-eslint": tseslint, import: importPlugin },
     rules: {
+      // TS already checks these; the ambient globals vary by env (browser+node+worker).
+      "no-undef": "off",
       "no-unused-vars": "off",
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
     },

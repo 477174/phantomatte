@@ -60,8 +60,7 @@ export class OpenAIColorClassifier implements ColorClassifierPort {
               input: [
                 { role: "user", content: [{ type: "input_image", image_url: dataUri, detail: this.imageDetail }] },
               ],
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              tools: [TOOL_SCHEMA as any],
+              tools: [TOOL_SCHEMA] as unknown as Parameters<OpenAI["responses"]["create"]>[0]["tools"],
               tool_choice: { type: "function", name: TOOL_NAME },
             },
             { signal },
