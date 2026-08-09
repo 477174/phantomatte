@@ -25,7 +25,7 @@ export class ScriptedClassifier implements ColorClassifierPort {
   async classify(_image?: RasterImage, _signal?: AbortSignal): Promise<ClassificationResult> {
     void _image;
     void _signal;
-    return { ...this.classification, rawArguments: { scripted: true }, prompt: "fake-developer" };
+    return { ...this.classification, rawArguments: { scripted: true }, prompt: "fake-developer", model: "fake-classifier", usage: { inputTokens: 100, outputTokens: 20 } };
   }
 }
 
@@ -54,7 +54,7 @@ export class DeterministicEditor implements ImageEditorPort {
       }
       out = { width: image.width, height: image.height, channels: 4, data };
     }
-    return { image: out, prompt: "fake-prewhiten", model: this.model };
+    return { image: out, prompt: "fake-prewhiten", model: this.model, usage: { inputTokens: 50, outputTokens: 0, images: 1 } };
   }
 
   async recolor(
@@ -81,6 +81,7 @@ export class DeterministicEditor implements ImageEditorPort {
       colorKey: opts.target.key,
       colorHex: opts.target.hex,
       model: this.model,
+      usage: { inputTokens: 50, outputTokens: 0, images: 1 },
     };
   }
 }

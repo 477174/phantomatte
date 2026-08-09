@@ -25,9 +25,9 @@ export function DownloadableImage({
         onClick={() => downloadRaster(image, filename)}
         aria-label={`download ${filename}`}
         title={`download ${filename}`}
-        className="absolute right-1 top-1 hidden rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-primary hover:bg-black/80 group-hover/dl:block"
+        className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md border border-primary/40 bg-primary/90 px-2 py-1 text-[11px] font-medium text-primary-foreground opacity-0 shadow-lg transition-opacity hover:bg-primary group-hover/dl:opacity-100"
       >
-        ↓
+        ↓ PNG
       </button>
     </div>
   );

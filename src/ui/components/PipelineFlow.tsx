@@ -11,10 +11,10 @@ import * as prompts from "@/domain/prompts.ts";
 import type { ColorClassification } from "@/domain/models.ts";
 import type { ForceBranch } from "@/domain/pipeline.ts";
 import { decodeFile } from "@/ui/useRunner.ts";
-import { downloadJson } from "@/ui/lib/raster.ts";
+import { downloadJson, downloadRaster } from "@/ui/lib/raster.ts";
 import { RasterCanvas } from "./RasterCanvas.tsx";
 import { DownloadableImage } from "./DownloadableImage.tsx";
-import { Badge, Button, FieldLabel, Info, Switch } from "./primitives.tsx";
+import { Button, FieldLabel, Info, Switch } from "./primitives.tsx";
 
 function Arrow({ active }: { active: boolean }) {
   return (
@@ -71,11 +71,15 @@ export function PipelineFlow() {
   const targetCount = (settings.overrides.colorTargets ?? settings.colorTargets).length;
   const busy = run.running;
 
+  // Branch (step 3) is only truly "done" once its own work finished: for Branch
+  // B that means the pre-whiten image exists; for A the decision itself suffices.
+  const branchDone = !!run.branch && (run.branch === "A" || !!run.preWhiten);
   const st = {
     input: inputImage ? "done" : "idle",
-    classify: run.classification ? "done" : busy && !run.classification ? "active" : "idle",
-    branch: run.branch ? "done" : busy && run.classification && !run.branch ? "active" : "idle",
-    center: run.result ? "done" : run.variants.length > 0 || (busy && run.branch) ? "active" : "idle",
+    classify: run.classification ? "done" : run.classifyStarted && !run.classification ? "active" : "idle",
+    branch: branchDone ? "done" : busy && run.classification && !branchDone ? "active" : "idle",
+    // step 4 becomes active ONLY after step 3 is fully concluded
+    center: run.result ? "done" : run.variants.length > 0 ? "active" : busy && branchDone ? "active" : "idle",
   } as const;
 
   return (
@@ -155,60 +159,58 @@ function ClassifyBlock({ busy }: { busy: boolean }) {
     { label: "translucid object", key: "hasTranslucidObject" as const, info: "Does the subject contain glass/smoke/semi-transparent parts that need soft alpha?" },
   ];
 
+  // The control IS the result: each field shows the model's value once it
+  // arrives ("from model"), and the user may pin/override the same field.
+  const colorValue = o.classification?.colorName ?? clf?.colorName ?? "";
+  const colorPinned = o.classification?.colorName !== undefined;
+
   return (
     <>
-      <Section label="override the model" editable info="These are the only classifier values you can change. Pin one to force it; pin all four to skip the OpenAI call entirely.">
+      <Section label="classification" editable info="Filled by the model when you Run; you may override any field. Pin all four to skip the OpenAI call entirely.">
         <label className="flex items-center gap-1.5">
           <span className="text-[11px] text-muted-foreground">color name</span>
-          <Info text="The predominant color name the model would return. Override to force it." />
+          <Info text="The predominant color the model perceives. Auto-filled from the model; type to override." />
+          <span className={`ml-auto rounded px-1 text-[8px] uppercase ${colorPinned ? "bg-primary/20 text-primary" : clf ? "bg-muted text-muted-foreground" : ""}`}>
+            {colorPinned ? "pinned" : clf ? "from model" : "pending"}
+          </span>
           <input
-            placeholder="auto"
+            placeholder={clf ? clf.colorName : "auto"}
             disabled={busy}
-            value={o.classification?.colorName ?? ""}
+            value={colorValue}
             onChange={(e) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, classification: { ...s.overrides.classification, colorName: e.target.value || undefined } } }))}
-            className="ml-auto h-6 w-20 rounded border border-input bg-transparent px-2 text-xs disabled:opacity-40"
+            className="h-6 w-20 rounded border border-input bg-transparent px-2 text-xs disabled:opacity-40"
           />
         </label>
         {flags.map((f) => {
-          const pinned = (o.classification as Partial<ColorClassification> | undefined)?.[f.key];
-          const isPinned = pinned !== undefined;
+          const pinnedVal = (o.classification as Partial<ColorClassification> | undefined)?.[f.key];
+          const isPinned = pinnedVal !== undefined;
+          const modelVal = clf ? (clf[f.key] as boolean) : undefined;
+          const effective = isPinned ? Boolean(pinnedVal) : (modelVal ?? false);
+          const tag = isPinned ? "pinned" : modelVal !== undefined ? "from model" : "pending";
           return (
             <div key={f.key} className="flex items-center justify-between">
               <FieldLabel label={f.label} info={f.info} />
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[10px] text-muted-foreground">{isPinned ? String(pinned) : "auto"}</span>
+                <span className={`rounded px-1 text-[8px] uppercase ${isPinned ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"}`}>{tag}</span>
                 <Switch
-                  checked={isPinned ? Boolean(pinned) : false}
+                  checked={effective}
                   disabled={busy}
                   onCheckedChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, classification: { ...s.overrides.classification, [f.key]: v } } }))}
                   aria-label={`pin ${f.label}`}
                 />
                 {isPinned && !busy && (
                   <button className="text-[10px] text-muted-foreground hover:text-foreground" aria-label={`unpin ${f.label}`}
-                    onClick={() => setSettings((s) => { const c = { ...s.overrides.classification }; delete c[f.key]; return { ...s, overrides: { ...s.overrides, classification: c } }; })}>unpin</button>
+                    onClick={() => setSettings((s) => { const c = { ...s.overrides.classification }; delete c[f.key]; return { ...s, overrides: { ...s.overrides, classification: c } }; })}>reset</button>
                 )}
               </div>
             </div>
           );
         })}
-      </Section>
-
-      <Section label="model result">
-        {clf ? (
-          <div className="flex flex-col items-center gap-1">
-            <Badge className="border-primary/40 text-primary">{clf.colorName}</Badge>
-            <div className="font-mono text-[10px] text-muted-foreground">
-              design {String(clf.isGraphicDesign)} · solid {String(clf.isBackgroundASolidColor)} · translucid {String(clf.hasTranslucidObject)}
-            </div>
-            {clf.rawArguments != null && (
-              <details className="w-full">
-                <summary className="cursor-pointer text-[10px] text-muted-foreground">raw model output</summary>
-                <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[9px] text-muted-foreground">{JSON.stringify(clf.rawArguments, null, 1)}</pre>
-              </details>
-            )}
-          </div>
-        ) : (
-          <span className="text-center text-[11px] text-muted-foreground">runs on OpenAI when you press Run</span>
+        {clf?.rawArguments != null && (
+          <details className="w-full">
+            <summary className="cursor-pointer text-[10px] text-muted-foreground">raw model output</summary>
+            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[9px] text-muted-foreground">{JSON.stringify(clf.rawArguments, null, 1)}</pre>
+          </details>
         )}
       </Section>
 
@@ -224,46 +226,49 @@ function ClassifyBlock({ busy }: { busy: boolean }) {
 function BranchBlock({ busy }: { busy: boolean }) {
   const { settings, setSettings, run } = useStore();
   const o = settings.overrides;
+  // The control IS the result: once the branch resolves, the segmented control
+  // reflects it. Highlight the effective branch (forced or model-chosen).
+  const effectiveBranch: ForceBranch = o.forceBranch && o.forceBranch !== "auto" ? o.forceBranch : (run.branch ?? "auto");
+  // The ACTUAL pre-whiten prompt used (only meaningful on Branch B): resolves
+  // whether the translucidness addendum is appended, from the classification.
+  const clf = run.classification;
+  const resolvedPreWhiten = clf
+    ? prompts.buildPreWhitenPrompt(clf.hasTranslucidObject, clf.isGraphicDesign)
+    : null;
+
   return (
     <>
-      <Section label="force branch" editable info="Let the classifier decide (auto), or force route A or B to experiment.">
+      <Section label="branch" editable info="Auto lets the classifier decide; the chosen route lights up once resolved. Force A or B to experiment.">
         <div className="flex gap-1.5">
           {(["auto", "A", "B"] as ForceBranch[]).map((b) => (
             <Button key={b} size="sm" disabled={busy} variant={(o.forceBranch ?? "auto") === b ? "default" : "outline"} onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, forceBranch: b } }))}>
-              {b}
+              {b}{b !== "auto" && effectiveBranch === b && run.branch ? " ✓" : ""}
             </Button>
           ))}
+          {run.branchReason && <span className="ml-1 self-center text-[10px] text-muted-foreground">{run.branch === "A" ? "→ A" : run.branch === "B" ? "→ B" : ""}</span>}
         </div>
+        {run.branchReason && <span className="text-[10px] text-muted-foreground">{run.branchReason}</span>}
       </Section>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 rounded-md bg-muted/30 p-2">
-        <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">result</span>
-        {run.branch ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 text-center">
-            <div className="text-5xl font-bold text-primary">{run.branch}</div>
-            <span className="text-[10px] text-muted-foreground">{run.branchReason}</span>
+      {/* pre-whitened is a genuine PRODUCT (Branch B), not auto-info — keep it */}
+      {(run.branch === "B" || run.preWhiten) && (
+        <div className="flex min-h-0 flex-1 flex-col gap-1 rounded-md bg-muted/30 p-2">
+          <span className="flex items-center gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">pre-whitened (product)</span>
+            <Info text="Branch B removes the background first. This transparent PNG is the input to the recolor stage." />
+          </span>
+          <div className="checker flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded border border-border">
             {run.preWhiten ? (
-              <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1">
-                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">pre-whitened</span>
-                <div className="checker flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded border border-border">
-                  <DownloadableImage image={run.preWhiten.image} filename="pre-whitened.png" className="h-full w-full" />
-                </div>
-              </div>
+              <DownloadableImage image={run.preWhiten.image} filename="pre-whitened.png" className="h-full w-full" />
             ) : (
-              <span className="text-[10px] text-muted-foreground">Branch A recolors the input directly (no pre-whiten).</span>
+              <span className="p-3 text-center text-[10px] text-muted-foreground">generating…</span>
             )}
           </div>
-        ) : (
-          <span className="text-center text-[11px] text-muted-foreground">Both branches recolor over 4 backgrounds + triangulate. Difference: B pre-whitens first; A skips it.</span>
-        )}
-      </div>
+        </div>
+      )}
 
-      <Section label="pre-whiten prompt (Branch B only)" info="Sent to Gemini to remove the background before recoloring. Only used on Branch B. Read-only.">
-        <ReadOnlyText>{prompts.PRE_WHITEN_PROMPT}</ReadOnlyText>
-      </Section>
-
-      <Section label="translucidness addendum" info="Appended to the pre-whiten prompt UNLESS the subject is an opaque graphic design (i.e. added when there may be see-through parts), to preserve soft transparency.">
-        <ReadOnlyText>{prompts.TRANSLUCIDNESS_PROMPT}</ReadOnlyText>
+      <Section label="pre-whiten prompt used (Branch B)" info="The exact prompt sent to Gemini to remove the background — with the translucidness addendum resolved from the classification. Read-only.">
+        <ReadOnlyText>{resolvedPreWhiten ?? prompts.PRE_WHITEN_PROMPT}</ReadOnlyText>
       </Section>
     </>
   );
@@ -276,6 +281,14 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
   const targets = settings.overrides.colorTargets ?? settings.colorTargets;
   const variants = run.variants;
   const result = run.result;
+  // Only the CHOSEN recolor template is used, with variables substituted. There
+  // is one call PER background, so we show the concrete prompt for each hex.
+  const isDesign = run.branch ? run.branch === "B" : true;
+  const predom = run.branch === "B" ? "branco" : run.classification?.colorName ?? "{predominant_color}";
+  const promptFor = (hex: string) =>
+    isDesign
+      ? prompts.DESIGN_PROMPT_TEMPLATE.replace("{current_color}", hex).trim()
+      : prompts.PROMPT_TEMPLATE.replace("{predominant_color}", predom).replace("{current_color}", hex);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
@@ -283,7 +296,7 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md bg-muted/30 p-2">
         <span className="flex items-center gap-1.5">
           <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">backgrounds</span>
-          <Info text="The 4 fixed colors the subject is composited over. The math needs 4 chromatically-distinct backgrounds — these are not user-tunable." />
+          <Info text="The 4 fixed colors the subject is composited over. The math needs 4 chromatically-distinct backgrounds — not user-tunable." />
           <span className="rounded bg-muted px-1 text-[8px] uppercase tracking-wide text-muted-foreground">read-only</span>
         </span>
         {targets.map((t) => (
@@ -293,34 +306,27 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
           </span>
         ))}
         <span className="ml-auto flex items-center gap-1.5">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">recolor prompts</span>
-          <Info text="Sent to Gemini per background. Which template is used depends on the branch: design (Branch B) vs non-design (Branch A). Both are read-only." />
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">recolor prompt used ({isDesign ? "design/B" : "non-design/A"})</span>
+          <Info text="The exact recolor prompt sent to Gemini for THIS run's branch, with variables substituted. One call per background." />
           <span className="rounded bg-muted px-1 text-[8px] uppercase tracking-wide text-muted-foreground">read-only</span>
         </span>
         <div className="flex w-full flex-col gap-1">
-          <ReadOnlyText>
-            <span className="text-primary">design (B):</span> {prompts.DESIGN_PROMPT_TEMPLATE.trim()}
-          </ReadOnlyText>
-          <ReadOnlyText>
-            <span className="text-primary">non-design (A):</span> {prompts.PROMPT_TEMPLATE}
-          </ReadOnlyText>
+          {targets.map((t) => (
+            <ReadOnlyText key={t.key}>
+              <span className="text-primary">{t.key}:</span> {promptFor(t.hex)}
+            </ReadOnlyText>
+          ))}
         </div>
       </div>
 
-      {/* the live preview — the final PNG is the centerpiece */}
+      {/* live preview — during generation the variants SPLIT+MERGE into one frame
+          (each occupies a horizontal band of a single image); the final PNG is
+          the centerpiece once solved. */}
       <div className="checker relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden rounded-lg border border-border">
         {result ? (
-          <DownloadableImage image={result.rgba} filename="final-matte.png" className="h-full w-full" testId="result-canvas" />
+          <DownloadableImage image={result.rgba} filename="final-matte.png" className="h-full w-full" canvasClassName="max-h-full max-w-full object-contain" testId="result-canvas" />
         ) : variants.length > 0 ? (
-          // While generating: split the frame horizontally into N columns, one
-          // recolor variant per column (no opacity blending).
-          <div className="flex h-full w-full">
-            {variants.map((v, i) => (
-              <div key={i} className="flex min-w-0 flex-1 items-center justify-center border-r border-border/30 last:border-r-0">
-                <RasterCanvas image={v.image} className="max-h-full max-w-full object-contain" />
-              </div>
-            ))}
-          </div>
+          <MergedSlices variants={variants} />
         ) : (
           <div className="flex items-center justify-center">
             <span className="p-4 text-center text-[11px] text-muted-foreground">4 backgrounds → least-squares matte → final transparent PNG</span>
@@ -328,7 +334,7 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
         )}
 
         {result ? (
-          <span className="absolute bottom-1 right-2 rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] text-primary">final αPNG · hover to download</span>
+          <span className="absolute bottom-1 right-2 rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] text-primary">final αPNG</span>
         ) : variants.length > 0 ? (
           <span className="absolute left-2 top-1 rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] text-primary">
             {variants.length === targetCount && run.running ? "solving…" : `${variants.length}/${targetCount} backgrounds`}
@@ -336,12 +342,12 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
         ) : null}
       </div>
 
-      {/* bigger recolor thumbnails + downloads */}
-      <div className="grid shrink-0 grid-cols-4 gap-2" style={{ height: 88 }}>
+      {/* bigger recolor thumbnails with explicit download buttons */}
+      <div className="grid shrink-0 grid-cols-4 gap-2" style={{ height: 104 }}>
         {targets.map((t, i) => {
           const v = variants[i];
           return (
-            <div key={i} className="flex min-h-0 flex-col gap-0.5">
+            <div key={i} className="flex min-h-0 flex-col gap-1">
               <div className="checker flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded border border-border">
                 {v ? (
                   <DownloadableImage image={v.image} filename={`recolor-${t.key}.png`} className="h-full w-full" />
@@ -349,10 +355,13 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
                   <span className="text-[9px] text-muted-foreground">{t.key}</span>
                 )}
               </div>
-              <span className="flex items-center justify-center gap-1">
-                <span className="h-1.5 flex-1 rounded" style={{ background: t.hex }} />
-                <span className="font-mono text-[8px] text-muted-foreground">{t.key}</span>
-              </span>
+              <div className="flex items-center gap-1">
+                <span className="h-2 w-2 shrink-0 rounded" style={{ background: t.hex }} />
+                <span className="font-mono text-[9px] text-muted-foreground">{t.key}</span>
+                {v && (
+                  <Button size="sm" variant="outline" className="ml-auto h-5 px-1.5 text-[9px]" onClick={() => downloadRaster(v.image, `recolor-${t.key}.png`)}>↓</Button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -371,13 +380,34 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
             </>
           )}
           {result && (
-            <button
-              className="ml-auto rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
-              onClick={() => downloadJson({ classification: run.classification, branch: run.branch, estimatedBackgrounds: run.estimatedBackgrounds, events: run.events }, "run-manifest.json")}
-            >↓ run manifest (json)</button>
+            <Button size="sm" variant="outline" className="ml-auto h-6"
+              onClick={() => downloadJson({ classification: run.classification, branch: run.branch, estimatedBackgrounds: run.estimatedBackgrounds, usage: run.usage, events: run.events }, "run-manifest.json")}
+            >↓ run manifest (json)</Button>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** During generation the frame is split into N horizontal bands — band i shows
+ * the i-th horizontal slice of the i-th recolor variant, so the bands assemble
+ * into ONE continuous image made of differently-backgrounded stripes (they
+ * split-and-merge, not placed aside). object-cover keeps every band framed
+ * identically so the slices line up. */
+function MergedSlices({ variants }: { variants: Array<{ image: import("@/domain/models.ts").RasterImage }> }) {
+  const n = variants.length;
+  return (
+    <div className="absolute inset-0 flex flex-col">
+      {variants.map((v, i) => (
+        <div key={i} className="relative min-h-0 w-full overflow-hidden border-b border-primary/20 last:border-b-0" style={{ flex: "1 1 0" }}>
+          {/* full image scaled to the WHOLE frame, shifted up so this band
+              reveals only its own horizontal slice */}
+          <div className="absolute left-0 w-full" style={{ top: `${-i * 100}%`, height: `${n * 100}%` }}>
+            <RasterCanvas image={v.image} className="h-full w-full object-cover" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

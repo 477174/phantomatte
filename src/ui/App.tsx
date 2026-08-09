@@ -7,6 +7,7 @@ import { About } from "./components/About.tsx";
 import { PipelineFlow } from "./components/PipelineFlow.tsx";
 import { ControlBar } from "./components/ControlBar.tsx";
 import { EventStream } from "./components/EventStream.tsx";
+import { UsagePanel } from "./components/UsagePanel.tsx";
 
 export function App() {
   const { hasKeys } = useStore();
@@ -31,6 +32,7 @@ export function App() {
         <div className="min-h-0 flex-1">
           <PipelineFlow />
         </div>
+        <UsagePanel />
         <EventStream />
       </main>
 

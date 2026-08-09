@@ -6,6 +6,7 @@ import { CancelledError } from "@/domain/errors.ts";
 import type { ColorClassification, ExtractionResult, RasterImage, SolveOutput } from "@/domain/models.ts";
 import { decideBranch } from "@/domain/pipeline.ts";
 import * as compositing from "@/domain/compositing.ts";
+import { costOf } from "@/domain/pricing.ts";
 import type { EventBusPort } from "@/events/eventBus.ts";
 import type { Stage } from "@/events/events.ts";
 import {
@@ -91,6 +92,7 @@ export class ExtractAlphaUseCase {
         );
         await this.sink.recordJson("pre_whitening", { prompt: pw.prompt, model: pw.model });
         await this.sink.recordImage("pre_whitened", pw.image);
+        this.emitUsage(runId, "gemini", pw.model, "pre_whiten", pw.usage);
         this.bus.emit({ type: "PreWhitenCompleted", runId, image: pw.image, prompt: pw.prompt });
         source = pw.image;
       }
@@ -118,6 +120,7 @@ export class ExtractAlphaUseCase {
         keys.push(rc.colorKey);
         await this.sink.recordJson(`recolor.${rc.colorKey}`, { prompt: rc.prompt, model: rc.model, hex: rc.colorHex });
         await this.sink.recordImage(`recolor.${rc.colorKey}`, rc.image);
+        this.emitUsage(runId, "gemini", rc.model, `recolor.${rc.colorKey}`, rc.usage);
         this.bus.emit({ type: "RecolorCompleted", runId, target, image: rc.image, prompt: rc.prompt });
       }
 
@@ -198,6 +201,7 @@ export class ExtractAlphaUseCase {
     }
     this.bus.emit({ type: "ClassificationStarted", runId });
     const res = await this.classifier.classify(image, signal);
+    this.emitUsage(runId, "openai", res.model, "classify", res.usage);
     // apply partial pins on top of the model result
     const merged: ColorClassification = {
       colorName: o.classification?.colorName ?? res.colorName,
@@ -214,6 +218,29 @@ export class ExtractAlphaUseCase {
     });
     await this.sink.recordJson("classification", merged);
     return merged;
+  }
+
+  private emitUsage(
+    runId: string,
+    provider: "openai" | "gemini",
+    model: string,
+    call: string,
+    usage?: { inputTokens: number; outputTokens: number; images?: number },
+  ): void {
+    if (!usage) return;
+    this.bus.emit({
+      type: "CallUsage",
+      runId,
+      usage: {
+        provider,
+        model,
+        call,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        images: usage.images,
+        costUsd: costOf(model, usage),
+      },
+    });
   }
 }
 

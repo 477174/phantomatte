@@ -41,17 +41,18 @@ describe("PipelineFlow — merged manager + realtime + config", () => {
     expect(screen.getByText("#00b45a")).toBeInTheDocument();
   });
 
-  it("exposes ALL app prompts read-only (developer, pre-whiten, translucidness, both recolor templates)", () => {
+  it("exposes the developer + pre-whiten + chosen recolor prompts read-only", () => {
     render(<PipelineFlow />);
     expect(screen.getByText(/Analyze the image and tell me the predominant color/)).toBeInTheDocument();
+    // pre-whiten prompt (resolved) is shown
     expect(screen.getByText(/Remove the background and let a png checkered/)).toBeInTheDocument();
-    expect(screen.getByText(/be loyal to them translucidness/)).toBeInTheDocument();
-    expect(screen.getByText(/Change the background to \{current_color\} opaque/)).toBeInTheDocument();
-    expect(screen.getByText(/In this design change the color \{predominant_color\}/)).toBeInTheDocument();
+    // before a run, no branch → design recolor template with each concrete hex substituted
+    expect(screen.getByText(/Change the background to #d8d8d8 opaque/)).toBeInTheDocument();
+    expect(screen.getByText(/Change the background to #f26fb0 opaque/)).toBeInTheDocument();
   });
 
   // ---- realtime results ----
-  it("shows realtime classification result inside the classify block", () => {
+  it("auto-fills the classify controls with the model result (control IS the result)", () => {
     useStore.getState().applyEvent({
       type: "ClassificationCompleted",
       runId: "r",
@@ -60,15 +61,20 @@ describe("PipelineFlow — merged manager + realtime + config", () => {
       prompt: "p",
     });
     render(<PipelineFlow />);
-    expect(screen.getByText("azul")).toBeInTheDocument();
+    // color_name control is filled from the model
+    expect(screen.getByDisplayValue("azul")).toBeInTheDocument();
+    // "from model" tags appear
+    expect(screen.getAllByText("from model").length).toBeGreaterThan(0);
     expect(screen.getByText("raw model output")).toBeInTheDocument();
   });
 
-  it("shows the selected branch inline (big result letter)", () => {
+  it("reflects the selected branch in the control + shows the reason", () => {
     useStore.getState().applyEvent({ type: "BranchSelected", runId: "r", branch: "B", effectiveColor: "branco", isDesign: true, reason: "why" });
     render(<PipelineFlow />);
-    expect(screen.getByText("B", { selector: "div.text-5xl" })).toBeInTheDocument();
+    // the branch reason is shown inline
     expect(screen.getByText("why")).toBeInTheDocument();
+    // the B button shows the resolved check
+    expect(screen.getByRole("button", { name: /B ✓/ })).toBeInTheDocument();
   });
 
   it("shows estimated backgrounds inline after solve", () => {

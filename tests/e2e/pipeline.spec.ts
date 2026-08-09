@@ -71,8 +71,10 @@ test("full Branch B flow renders a matte + inspector internals", async ({ page }
   await expect(page.getByText("final αPNG")).toBeVisible();
   // internals are inline in the pipeline + the event stream (no modals)
   await expect(page.getByText("Completed", { exact: false }).first()).toBeVisible();
-  // classification result rendered inline in the classify block (the result line)
-  await expect(page.getByText(/design \w+ · solid \w+ · translucid \w+/i)).toBeVisible();
+  // classification auto-fills the controls (control IS the result): "from model" tags appear
+  await expect(page.getByText("from model").first()).toBeVisible();
+  // models & cost panel shows a total
+  await expect(page.getByText(/models & cost/i)).toBeVisible();
 });
 
 test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)", async ({ page }) => {
@@ -81,8 +83,8 @@ test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)"
   await setKeysAndUpload(page);
   await page.getByRole("button", { name: /run pipeline/i }).click();
   await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
-  // branch A shown large in the Branch block (result display, not the button)
-  await expect(page.locator("div.text-5xl", { hasText: "A" })).toBeVisible();
+  // branch A reflected in the segmented control (control IS the result)
+  await expect(page.getByRole("button", { name: /A ✓/ })).toBeVisible();
 });
 
 test("keys persist across reload", async ({ page }) => {

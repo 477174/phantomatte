@@ -34,6 +34,7 @@ export type PipelineEvent =
   | { type: "PipelineCompleted"; runId: string; result: ExtractionResult }
   | { type: "PipelineFailed"; runId: string; stage: Stage; error: string }
   | { type: "PipelineCancelled"; runId: string; stage: Stage }
-  | { type: "ProviderRetry"; runId: string; stage: Stage; attempt: number; delayMs: number; reason: string };
+  | { type: "ProviderRetry"; runId: string; stage: Stage; attempt: number; delayMs: number; reason: string }
+  | { type: "CallUsage"; runId: string; usage: import("@/domain/pricing.ts").CallUsage };
 
 export type PipelineEventType = PipelineEvent["type"];

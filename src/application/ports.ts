@@ -14,6 +14,8 @@ export interface ClassificationResult extends ColorClassification {
   /** raw tool arguments for the research inspector */
   readonly rawArguments: unknown;
   readonly prompt: string;
+  readonly model: string;
+  readonly usage?: { inputTokens: number; outputTokens: number; images?: number };
 }
 
 export interface ColorClassifierPort {

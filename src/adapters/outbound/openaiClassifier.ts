@@ -83,6 +83,7 @@ export class OpenAIColorClassifier implements ColorClassifierPort {
     }
     this.lastRawArguments = raw;
 
+    const u = (response as unknown as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
     return {
       colorName: String(raw.color_name ?? "").trim().toLowerCase(),
       isGraphicDesign: Boolean(raw.is_graphic_design),
@@ -90,6 +91,8 @@ export class OpenAIColorClassifier implements ColorClassifierPort {
       hasTranslucidObject: Boolean(raw.has_translucid_object),
       rawArguments: raw,
       prompt: DEVELOPER_PROMPT,
+      model: this.model,
+      usage: { inputTokens: u?.input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0 },
     };
   }
 }

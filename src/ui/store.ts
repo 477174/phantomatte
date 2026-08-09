@@ -7,6 +7,7 @@ import type { EventBusPort } from "@/events/eventBus.ts";
 import { defaultSettings, type PipelineSettings } from "@/application/settings.ts";
 import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage } from "@/domain/models.ts";
 import type { Branch } from "@/domain/pipeline.ts";
+import type { CallUsage } from "@/domain/pricing.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
@@ -36,6 +37,10 @@ interface RunState {
   estimatedBackgrounds: Record<string, [number, number, number]> | null;
   result: ExtractionResult | null;
   events: StageLog[];
+  usage: CallUsage[];
+  classifyStarted: boolean;
+  preWhitenStarted: boolean;
+  solveStarted: boolean;
 }
 
 const emptyRun = (): RunState => ({
@@ -52,6 +57,10 @@ const emptyRun = (): RunState => ({
   estimatedBackgrounds: null,
   result: null,
   events: [],
+  usage: [],
+  classifyStarted: false,
+  preWhitenStarted: false,
+  solveStarted: false,
 });
 
 interface AppStore {
@@ -113,8 +122,20 @@ export const useStore = create<AppStore>((set, get) => ({
     set((state) => {
       const run = { ...state.run, events: [...state.run.events, { type: e.type, at: Date.now(), detail: describe(e) }] };
       switch (e.type) {
+        case "ClassificationStarted":
+          run.classifyStarted = true;
+          break;
         case "ClassificationCompleted":
           run.classification = { ...e.classification, rawArguments: e.rawArguments, prompt: e.prompt };
+          break;
+        case "PreWhitenStarted":
+          run.preWhitenStarted = true;
+          break;
+        case "SolveStarted":
+          run.solveStarted = true;
+          break;
+        case "CallUsage":
+          run.usage = [...run.usage, e.usage];
           break;
         case "BranchSelected":
           run.branch = e.branch;

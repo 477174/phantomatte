@@ -26,18 +26,26 @@ export interface ColorTarget {
   readonly hex: string;
 }
 
+export interface CallTokens {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly images?: number;
+}
+
 export interface RecolorResult {
   readonly image: RasterImage;
   readonly prompt: string;
   readonly colorKey: string;
   readonly colorHex: string;
   readonly model: string;
+  readonly usage?: CallTokens;
 }
 
 export interface PreWhitenResult {
   readonly image: RasterImage;
   readonly prompt: string;
   readonly model: string;
+  readonly usage?: CallTokens;
 }
 
 export interface SolveOutput {

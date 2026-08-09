@@ -25,7 +25,7 @@ export class GeminiImageEditor implements ImageEditorPort {
     private readonly retryBudget = 3,
   ) {}
 
-  private async generate(prompt: string, image: RasterImage, errorMsg: string, signal?: AbortSignal): Promise<RasterImage> {
+  private async generate(prompt: string, image: RasterImage, errorMsg: string, signal?: AbortSignal): Promise<{ image: RasterImage; usage: { inputTokens: number; outputTokens: number; images: number } }> {
     const blob = await this.codec.encode(image, "image/png");
     const b64 = bytesToBase64(await blobToBytes(blob));
     let response: Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>;
@@ -42,12 +42,15 @@ export class GeminiImageEditor implements ImageEditorPort {
       throw new EditError(`Gemini call failed: ${(err as Error).message}`);
     }
 
+    const meta = (response as unknown as { usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } }).usageMetadata;
+    const usage = { inputTokens: meta?.promptTokenCount ?? 0, outputTokens: meta?.candidatesTokenCount ?? 0, images: 1 };
+
     const parts =
       (response as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string } }> } }> })
         .candidates?.[0]?.content?.parts ?? [];
     for (const part of parts) {
       const data = part.inlineData?.data;
-      if (data) return this.codec.decode(base64ToBytes(data));
+      if (data) return { image: await this.codec.decode(base64ToBytes(data)), usage };
     }
     throw new EditError(errorMsg);
   }
@@ -62,7 +65,7 @@ export class GeminiImageEditor implements ImageEditorPort {
         ? (opts.promptOverride?.preWhiten ?? "") + (opts.promptOverride?.translucidness ?? "")
         : buildPreWhitenPrompt(opts.hasTranslucidObject, opts.isGraphicDesign);
     const out = await this.generate(prompt, image, "Gemini did not return a pre-whitened image", signal);
-    return { image: out, prompt, model: this.model };
+    return { image: out.image, prompt, model: this.model, usage: out.usage };
   }
 
   async recolor(
@@ -73,6 +76,6 @@ export class GeminiImageEditor implements ImageEditorPort {
     const prompt =
       opts.promptOverride ?? buildRecolorPrompt(opts.predominantColor, opts.target.hex, opts.isDesign);
     const out = await this.generate(prompt, image, `Gemini did not return an image for ${opts.target.key}`, signal);
-    return { image: out, prompt, colorKey: opts.target.key, colorHex: opts.target.hex, model: this.model };
+    return { image: out.image, prompt, colorKey: opts.target.key, colorHex: opts.target.hex, model: this.model, usage: out.usage };
   }
 }
