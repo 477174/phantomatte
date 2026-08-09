@@ -2,9 +2,9 @@
 // the interactive shadcn CLI. Accessible, dark-first.
 
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/ui/lib/utils.ts";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip.tsx";
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
@@ -100,44 +100,24 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn("text-xs font-medium text-muted-foreground", className)} {...props} />;
 }
 
-/** A small "?" that reveals an explanation on hover/focus. The bubble is
- * rendered in a PORTAL at document.body (like shadcn/Radix) so it is never
- * clipped by a parent's overflow — it floats above everything. */
+/** A small "?" that reveals an explanation on hover/focus, using the Radix
+ * (shadcn) Tooltip: portalled AND collision-aware, so it is never cropped by a
+ * container's overflow OR the screen edges — it flips/shifts to stay visible. */
 export function Info({ text }: { text: string }) {
-  const anchorRef = React.useRef<HTMLSpanElement>(null);
-  const [pos, setPos] = React.useState<{ top: number; left: number } | null>(null);
-
-  const show = () => {
-    const r = anchorRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.top, left: r.left + r.width / 2 });
-  };
-  const hide = () => setPos(null);
-
   return (
-    <>
-      <span
-        ref={anchorRef}
-        tabIndex={0}
-        role="note"
-        aria-label={text}
-        onMouseEnter={show}
-        onMouseLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        className="flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center rounded-full border border-border text-[9px] text-muted-foreground"
-      >?</span>
-      {pos &&
-        createPortal(
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
           <span
-            role="tooltip"
-            style={{ top: pos.top - 8, left: pos.left, transform: "translate(-50%, -100%)" }}
-            className="pointer-events-none fixed z-[100] w-56 rounded-md border border-border bg-card p-2 text-[11px] font-normal leading-snug text-foreground shadow-xl"
-          >
-            {text}
-          </span>,
-          document.body,
-        )}
-    </>
+            tabIndex={0}
+            role="note"
+            aria-label={text}
+            className="flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center rounded-full border border-border text-[9px] text-muted-foreground"
+          >?</span>
+        </TooltipTrigger>
+        <TooltipContent>{text}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 

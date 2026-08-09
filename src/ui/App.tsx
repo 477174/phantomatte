@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useStore } from "@/ui/store.ts";
 import { Button, Dialog } from "./components/primitives.tsx";
+import { TooltipProvider } from "./components/tooltip.tsx";
 import { KeysDialog } from "./components/KeysDialog.tsx";
 import { About } from "./components/About.tsx";
 import { PipelineFlow } from "./components/PipelineFlow.tsx";
@@ -13,6 +14,7 @@ export function App() {
   const [showAbout, setShowAbout] = useState(false);
 
   return (
+    <TooltipProvider delayDuration={150}>
     <div className="flex h-screen w-screen flex-col overflow-hidden">
       <header className="flex shrink-0 items-center gap-4 border-b border-border px-5 py-3">
         <img src={`${import.meta.env.BASE_URL}phantomatte_logo.webp`} alt="Phantomatte" className="h-12 w-auto" />
@@ -47,5 +49,6 @@ export function App() {
         </div>
       )}
     </div>
+    </TooltipProvider>
   );
 }
