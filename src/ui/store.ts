@@ -112,6 +112,17 @@ function persistImage(name: string, img: RasterImage | null | undefined): void {
   void codec.encode(img).then((blob) => saveSessionImage(name, blob)).catch(() => {});
 }
 
+// Pre-encoded input blob, kept in memory the moment an image is selected so a
+// run/resume can persist it WITHOUT racing the async PNG encode. Without this, a
+// reload immediately after clicking Run lost the input entirely (nothing to
+// resume from).
+let stagedInputBlob: Blob | null = null;
+function stageInput(img: RasterImage | null): void {
+  stagedInputBlob = null;
+  if (!img) return;
+  void codec.encode(img).then((blob) => { stagedInputBlob = blob; }).catch(() => {});
+}
+
 // Sequential decode queue. Decoding N full-resolution images CONCURRENTLY on
 // reload (input + pre-whiten + 4 variants + result rgba/alpha = up to 8) each
 // allocates a big transient buffer (createImageBitmap + canvas + getImageData);
@@ -239,12 +250,17 @@ export const useStore = create<AppStore>((set, get) => ({
   },
   setInputImage: (img) => {
     if (get().locked) return; // cannot swap the image mid/after a run until reset
+    stageInput(img); // begin encoding the input NOW so Run/Resume can persist it
     set({ inputImage: img, run: emptyRun(), locked: false });
   },
   startRun: () => {
     const run: RunState = { ...emptyRun(), phase: "running", running: true };
     set({ run, locked: true });
-    persistImage(IMG_INPUT, get().inputImage); // persist the input ONCE per run
+    // Persist the input image durably at run start. Prefer the pre-encoded blob
+    // (staged when the image was selected) so an immediate reload still has the
+    // input to resume/re-run from; fall back to encoding now.
+    if (stagedInputBlob) void saveSessionImage(IMG_INPUT, stagedInputBlob);
+    else persistImage(IMG_INPUT, get().inputImage);
     persist(get());
   },
   resumeRun: () => {
@@ -266,9 +282,14 @@ export const useStore = create<AppStore>((set, get) => ({
     persist(get());
   },
   canResume: () => {
-    const r = get().run;
+    const st = get();
+    const r = st.run;
     const settled = r.phase === "failed" || r.phase === "cancelled";
-    return settled && (!!r.classification || !!r.preWhiten || r.variants.length > 0);
+    // Resumable whenever the run is settled/interrupted and there is an input
+    // image to run: completed stages (classification/pre-whiten/variants) are
+    // reused if present, and if none were reached yet Resume simply restarts the
+    // pipeline from the input (nothing was billed, so there is nothing to lose).
+    return settled && !!st.inputImage;
   },
   resetRun: () => {
     // the ONLY path back to idle: clears the persisted session + unlocks levers.

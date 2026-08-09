@@ -37,7 +37,11 @@ export function App() {
 
       {interrupted && hydrated && (
         <div className="flex shrink-0 items-center gap-3 border-b border-yellow-500/40 bg-yellow-500/10 px-4 py-1.5 text-xs text-yellow-600 dark:text-yellow-400">
-          <span>A run was interrupted by a page reload. Its partial results are restored below — Resume continues from the last completed stage (no re-billing).</span>
+          <span>
+            {canResume()
+              ? "A run was interrupted by a page reload. Resume continues from the last completed stage (already-finished steps are reused, not re-billed)."
+              : "A run was interrupted by a page reload before any step finished. Reset to start over."}
+          </span>
           <div className="ml-auto flex gap-2">
             {canResume() && <Button size="sm" onClick={resume}>Resume</Button>}
             <Button size="sm" variant="outline" onClick={resetRun}>Reset &amp; start over</Button>

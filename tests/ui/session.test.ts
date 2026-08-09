@@ -138,11 +138,21 @@ describe("run lifecycle + session persistence", () => {
     expect(await loadSessionMeta()).not.toBeNull();
   });
 
-  it("canResume is false when there are no artifacts yet", () => {
+  it("canResume is true on a settled run WITH an input image, even with no artifacts (Resume = re-run)", () => {
     const s = useStore.getState();
     s.setInputImage(img());
     s.startRun();
     useStore.getState().applyEvent({ type: "PipelineFailed", runId: "r", stage: "classification", error: "boom" });
+    // failed before any step finished, but the input is present — resumable (restarts)
+    expect(useStore.getState().canResume()).toBe(true);
+  });
+
+  it("canResume is false when the run is settled but there is NO input image", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    useStore.getState().applyEvent({ type: "PipelineFailed", runId: "r", stage: "classification", error: "boom" });
+    useStore.setState({ inputImage: null });
     expect(useStore.getState().canResume()).toBe(false);
   });
 
