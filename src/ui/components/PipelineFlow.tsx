@@ -1,6 +1,6 @@
 // The pipeline IS the manager + the realtime results + the event stream — all
-// merged into one horizontal surface. No modals. Each block holds its own
-// config controls AND its live output.
+// merged into one horizontal surface. No modals. Config controls live inside
+// each block next to that block's live output, and are disabled while running.
 
 import { useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/ui/store.ts";
@@ -27,7 +27,7 @@ function Arrow({ active }: { active: boolean }) {
 function Block({ title, num, state, children, wide }: { title: string; num: number; state: "idle" | "active" | "done"; children: ReactNode; wide?: boolean }) {
   const ring = state === "active" ? "border-primary" : state === "done" ? "border-primary/40" : "border-border";
   return (
-    <div className={`flex ${wide ? "flex-[1.7]" : "flex-1"} min-w-0 flex-col rounded-lg border ${ring} bg-card`}>
+    <div className={`flex ${wide ? "flex-[1.8]" : "flex-1"} min-w-0 flex-col rounded-lg border ${ring} bg-card`}>
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] text-muted-foreground">{num}</span>
         <span className="text-xs font-semibold tracking-tight">{title}</span>
@@ -53,36 +53,37 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 export function PipelineFlow() {
   const { inputImage, run, settings } = useStore();
   const targetCount = (settings.overrides.colorTargets ?? settings.colorTargets).length;
+  const busy = run.running;
 
   const st = {
     input: inputImage ? "done" : "idle",
-    classify: run.classification ? "done" : run.running && !run.classification ? "active" : "idle",
-    branch: run.branch ? "done" : run.running && run.classification && !run.branch ? "active" : "idle",
-    center: run.result ? "done" : run.variants.length > 0 || (run.running && run.branch) ? "active" : "idle",
+    classify: run.classification ? "done" : busy && !run.classification ? "active" : "idle",
+    branch: run.branch ? "done" : busy && run.classification && !run.branch ? "active" : "idle",
+    center: run.result ? "done" : run.variants.length > 0 || (busy && run.branch) ? "active" : "idle",
   } as const;
 
   return (
     <div className="flex h-full w-full items-stretch">
       <Block title="Input" num={1} state={st.input as never}>
-        <InputControls />
+        <InputControls busy={busy} />
       </Block>
 
       <Arrow active={st.classify !== "idle"} />
 
       <Block title="Classify" num={2} state={st.classify as never}>
-        <ClassifyBlock />
+        <ClassifyBlock busy={busy} />
       </Block>
 
       <Arrow active={st.branch !== "idle"} />
 
       <Block title="Branch" num={3} state={st.branch as never}>
-        <BranchBlock />
+        <BranchBlock busy={busy} />
       </Block>
 
       <Arrow active={st.center !== "idle"} />
 
       <Block title="Recolor → Matte" num={4} state={st.center as never} wide>
-        <CenterBlock targetCount={targetCount} />
+        <CenterBlock targetCount={targetCount} busy={busy} />
       </Block>
     </div>
   );
@@ -90,7 +91,7 @@ export function PipelineFlow() {
 
 // ---- 1 · Input --------------------------------------------------------------
 
-function InputControls() {
+function InputControls({ busy }: { busy: boolean }) {
   const { inputImage, setInputImage } = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState("");
@@ -101,6 +102,7 @@ function InputControls() {
         type="file"
         accept="image/*"
         aria-label="image file input"
+        disabled={busy}
         className="sr-only absolute h-px w-px overflow-hidden"
         onChange={async (e) => {
           const f = e.target.files?.[0];
@@ -109,7 +111,7 @@ function InputControls() {
           try { setInputImage(await decodeFile(f)); } catch (ex) { setErr((ex as Error).message); }
         }}
       />
-      <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()}>
         {inputImage ? "Replace image" : "Choose image"}
       </Button>
       {err && <span className="text-[10px] text-destructive">decode: {err}</span>}
@@ -127,36 +129,30 @@ function InputControls() {
 
 // ---- 2 · Classify -----------------------------------------------------------
 
-function pinToggle(
-  label: string,
-  key: keyof ColorClassification,
-) {
-  return { label, key };
-}
-
-function ClassifyBlock() {
+function ClassifyBlock({ busy }: { busy: boolean }) {
   const { settings, setSettings, run } = useStore();
   const o = settings.overrides;
   const clf = run.classification;
   const flags = [
-    pinToggle("graphic design", "isGraphicDesign"),
-    pinToggle("solid background", "isBackgroundASolidColor"),
-    pinToggle("translucid object", "hasTranslucidObject"),
-  ] as const;
+    { label: "graphic design", key: "isGraphicDesign" as const },
+    { label: "solid background", key: "isBackgroundASolidColor" as const },
+    { label: "translucid object", key: "hasTranslucidObject" as const },
+  ];
 
   return (
     <>
       <Section label="override (pin to skip the model)">
         <input
           placeholder="color_name — auto"
+          disabled={busy}
           value={o.classification?.colorName ?? ""}
           onChange={(e) =>
             setSettings((s) => ({ ...s, overrides: { ...s.overrides, classification: { ...s.overrides.classification, colorName: e.target.value || undefined } } }))
           }
-          className="h-7 w-full rounded border border-input bg-transparent px-2 text-xs"
+          className="h-7 w-full rounded border border-input bg-transparent px-2 text-xs disabled:opacity-40"
         />
         {flags.map((f) => {
-          const pinned = o.classification?.[f.key];
+          const pinned = (o.classification as Partial<ColorClassification> | undefined)?.[f.key];
           const isPinned = pinned !== undefined;
           return (
             <div key={f.key} className="flex items-center justify-between">
@@ -165,10 +161,11 @@ function ClassifyBlock() {
                 <span className="font-mono text-[10px] text-muted-foreground">{isPinned ? String(pinned) : "auto"}</span>
                 <Switch
                   checked={isPinned ? Boolean(pinned) : false}
+                  disabled={busy}
                   onCheckedChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, classification: { ...s.overrides.classification, [f.key]: v } } }))}
                   aria-label={`pin ${f.label}`}
                 />
-                {isPinned && (
+                {isPinned && !busy && (
                   <button
                     className="text-[10px] text-muted-foreground hover:text-foreground"
                     onClick={() => setSettings((s) => { const c = { ...s.overrides.classification }; delete c[f.key]; return { ...s, overrides: { ...s.overrides, classification: c } }; })}
@@ -205,7 +202,7 @@ function ClassifyBlock() {
 
 // ---- 3 · Branch -------------------------------------------------------------
 
-function BranchBlock() {
+function BranchBlock({ busy }: { busy: boolean }) {
   const { settings, setSettings, run } = useStore();
   const o = settings.overrides;
   return (
@@ -213,12 +210,12 @@ function BranchBlock() {
       <Section label="force branch">
         <div className="flex gap-1.5">
           {(["auto", "A", "B"] as ForceBranch[]).map((b) => (
-            <Button key={b} size="sm" variant={(o.forceBranch ?? "auto") === b ? "default" : "outline"} onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, forceBranch: b } }))}>
+            <Button key={b} size="sm" disabled={busy} variant={(o.forceBranch ?? "auto") === b ? "default" : "outline"} onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, forceBranch: b } }))}>
               {b}
             </Button>
           ))}
         </div>
-        <PromptEdit label="pre-whiten prompt" def={prompts.PRE_WHITEN_PROMPT} value={o.prompts?.preWhiten}
+        <PromptEdit label="pre-whiten prompt" def={prompts.PRE_WHITEN_PROMPT} value={o.prompts?.preWhiten} disabled={busy}
           onChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, prompts: { ...s.overrides.prompts, preWhiten: v } } }))} />
       </Section>
 
@@ -243,42 +240,54 @@ function BranchBlock() {
 
 // ---- 4 · Recolor → Matte (centerpiece) --------------------------------------
 
-function CenterBlock({ targetCount }: { targetCount: number }) {
+function CenterBlock({ targetCount, busy }: { targetCount: number; busy: boolean }) {
   const { settings, setSettings, run } = useStore();
   const targets = settings.overrides.colorTargets ?? settings.colorTargets;
   const variants = run.variants;
   const result = run.result;
   const opacity = variants.length > 0 ? 1 / variants.length : 1;
+  const solving = busy && variants.length === targetCount && !result;
 
   return (
     <div className="flex h-full min-h-0 flex-row gap-2">
-      {/* left: the live preview */}
+      {/* left: the live preview — the FINAL PNG is the centerpiece here */}
       <div className="flex min-h-0 flex-1 flex-col gap-1.5">
         <div className="checker relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border border-border">
           {result ? (
-            <RasterCanvas image={result.rgba} className="max-h-full max-w-full object-contain" testId="result-canvas" />
+            // FINAL transparent PNG over the checker
+            <RasterCanvas image={result.rgba} className="absolute inset-0 h-full w-full object-contain" testId="result-canvas" />
           ) : variants.length > 0 ? (
-            <div className="relative flex h-full w-full items-center justify-center">
-              {variants.map((v, i) => (
-                <RasterCanvas key={i} image={v.image} className="absolute max-h-full max-w-full object-contain" style={{ opacity }} />
-              ))}
-            </div>
+            // overlapped recolor variants, each at 1/N opacity, all sharing the
+            // same box (inset-0) so they align pixel-for-pixel.
+            variants.map((v, i) => (
+              <RasterCanvas key={i} image={v.image} className="absolute inset-0 h-full w-full object-contain" style={{ opacity }} />
+            ))
           ) : (
             <span className="p-4 text-center text-[11px] text-muted-foreground">4 backgrounds → least-squares matte</span>
           )}
-          {result && <span className="absolute bottom-1 right-2 font-mono text-[10px] text-primary">final αPNG</span>}
-          {run.running && variants.length < targetCount && (
-            <span className="absolute left-2 top-1 font-mono text-[10px] text-primary">{variants.length}/{targetCount} · {(opacity).toFixed(2)} opacity</span>
-          )}
+
+          {/* status labels */}
+          {result ? (
+            <span className="absolute bottom-1 right-2 rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] text-primary">final αPNG</span>
+          ) : variants.length > 0 ? (
+            <span className="absolute left-2 top-1 rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+              {solving ? "solving…" : `${variants.length}/${targetCount} variants · ${opacity.toFixed(2)} each`}
+            </span>
+          ) : null}
         </div>
-        {/* variant grid */}
-        <div className="grid grid-cols-4 gap-1.5">
+
+        {/* variant grid — contained (not cropped) */}
+        <div className="grid shrink-0 grid-cols-4 gap-1.5">
           {targets.map((t, i) => {
             const v = variants[i];
             return (
               <div key={i} className="flex flex-col items-center gap-0.5">
-                <div className="checker h-9 w-full overflow-hidden rounded border border-border">
-                  {v && <RasterCanvas image={v.image} className="h-full w-full object-cover" />}
+                <div className="checker flex h-12 w-full items-center justify-center overflow-hidden rounded border border-border">
+                  {v ? (
+                    <RasterCanvas image={v.image} className="max-h-full max-w-full object-contain" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full border border-dashed border-border/60" />
+                  )}
                 </div>
                 <span className="h-1.5 w-full rounded" style={{ background: t.hex }} title={`${t.key} ${t.hex}`} />
               </div>
@@ -286,7 +295,8 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
           })}
         </div>
         {run.estimatedBackgrounds && (
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex shrink-0 items-center justify-center gap-2">
+            <span className="text-[9px] uppercase tracking-wide text-muted-foreground">est. bg</span>
             {Object.entries(run.estimatedBackgrounds).map(([k, rgb]) => (
               <span key={k} className="h-3 w-3 rounded-full border border-border" style={{ background: rgbToHex(rgb[0], rgb[1], rgb[2]) }} title={`${k} ${rgbToHex(rgb[0], rgb[1], rgb[2])}`} />
             ))}
@@ -294,28 +304,28 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
         )}
       </div>
 
-      {/* right: controls */}
+      {/* right: controls (disabled while running) */}
       <div className="flex w-40 shrink-0 flex-col gap-2 overflow-auto">
         <Section label="background targets">
           {targets.map((t, i) => (
             <div key={i} className="flex items-center gap-1.5">
-              <input type="color" value={t.hex.length === 7 ? t.hex : "#000000"}
+              <input type="color" disabled={busy} value={t.hex.length === 7 ? t.hex : "#000000"}
                 onChange={(e) => { const next = targets.map((x, j) => (j === i ? { ...x, hex: e.target.value } : x)); setSettings((s) => ({ ...s, overrides: { ...s.overrides, colorTargets: next } })); }}
-                className="h-6 w-7 rounded border border-border bg-transparent" aria-label={`${t.key} color`} />
+                className="h-6 w-7 rounded border border-border bg-transparent disabled:opacity-40" aria-label={`${t.key} color`} />
               <span className="truncate font-mono text-[10px] text-muted-foreground" title={t.key}>{t.key}</span>
             </div>
           ))}
-          <button className="text-left text-[10px] text-muted-foreground hover:text-foreground" onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, colorTargets: DEFAULT_COLOR_TARGETS } }))}>reset defaults</button>
+          {!busy && <button className="text-left text-[10px] text-muted-foreground hover:text-foreground" onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, colorTargets: DEFAULT_COLOR_TARGETS } }))}>reset defaults</button>}
         </Section>
         <Section label="recolor prompt">
-          <PromptEdit label="" def={prompts.DESIGN_PROMPT_TEMPLATE} value={settings.overrides.prompts?.designRecolor}
+          <PromptEdit label="" def={prompts.DESIGN_PROMPT_TEMPLATE} value={settings.overrides.prompts?.designRecolor} disabled={busy}
             onChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, prompts: { ...s.overrides.prompts, designRecolor: v } } }))} />
         </Section>
         <Section label="previews">
           {(["checker", "blue", "fitError"] as const).map((k) => (
             <div key={k} className="flex items-center justify-between">
               <span className="text-[11px] text-muted-foreground">{k}</span>
-              <Switch checked={settings.previews[k]} onCheckedChange={(v) => setSettings((s) => ({ ...s, previews: { ...s.previews, [k]: v } }))} aria-label={`toggle ${k}`} />
+              <Switch checked={settings.previews[k]} disabled={busy} onCheckedChange={(v) => setSettings((s) => ({ ...s, previews: { ...s.previews, [k]: v } }))} aria-label={`toggle ${k}`} />
             </div>
           ))}
         </Section>
@@ -324,15 +334,14 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
   );
 }
 
-function PromptEdit({ label, def, value, onChange }: { label: string; def: string; value?: string; onChange: (v: string | undefined) => void }) {
+function PromptEdit({ label, def, value, onChange, disabled }: { label: string; def: string; value?: string; onChange: (v: string | undefined) => void; disabled?: boolean }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         {label && <span className="text-[10px] text-muted-foreground">{label}</span>}
-        {value !== undefined && <button className="text-[10px] text-muted-foreground hover:text-foreground" onClick={() => onChange(undefined)}>reset</button>}
+        {value !== undefined && !disabled && <button className="text-[10px] text-muted-foreground hover:text-foreground" onClick={() => onChange(undefined)}>reset</button>}
       </div>
-      <Textarea value={value ?? def} onChange={(e) => onChange(e.target.value)} rows={2} className="text-[10px]" />
+      <Textarea value={value ?? def} disabled={disabled} onChange={(e) => onChange(e.target.value)} rows={2} className="text-[10px] disabled:opacity-40" />
     </div>
   );
 }
-

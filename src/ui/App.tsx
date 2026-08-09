@@ -25,11 +25,13 @@ export function App() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-hidden p-2">
-        <PipelineFlow />
+      <main className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2">
+        <div className="min-h-0 flex-1">
+          <PipelineFlow />
+        </div>
+        <EventStream />
       </main>
 
-      <EventStream />
       <ControlBar />
 
       <Dialog open={showAbout} onClose={() => setShowAbout(false)} title="About Phantomatte" className="max-w-2xl">

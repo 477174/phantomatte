@@ -73,14 +73,15 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
 );
 Textarea.displayName = "Textarea";
 
-export function Switch({ checked, onCheckedChange, ...props }: { checked: boolean; onCheckedChange: (v: boolean) => void } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onChange">) {
+export function Switch({ checked, onCheckedChange, disabled, ...props }: { checked: boolean; onCheckedChange: (v: boolean) => void; disabled?: boolean } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onChange">) {
   return (
     <button
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
+        "relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40",
         checked ? "bg-primary" : "bg-muted",
       )}
       {...props}

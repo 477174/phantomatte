@@ -5,8 +5,8 @@ import { useStore } from "@/ui/store.ts";
 export function EventStream() {
   const { run } = useStore();
   return (
-    <div className="flex items-center gap-1 overflow-x-auto border-t border-border bg-card px-3 py-1.5">
-      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">events</span>
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto rounded-lg border border-border bg-card px-3 py-1.5">
+      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-primary">events</span>
       {run.events.length === 0 ? (
         <span className="text-[10px] text-muted-foreground">— pipeline events stream here in realtime —</span>
       ) : (
