@@ -10,6 +10,8 @@ import { rgbToHex } from "@/domain/color.ts";
 import * as prompts from "@/domain/prompts.ts";
 import type { ColorClassification } from "@/domain/models.ts";
 import type { ForceBranch } from "@/domain/pipeline.ts";
+import { effectiveBranch } from "@/domain/pipeline.ts";
+import { effectiveClassification } from "@/application/settings.ts";
 import { decodeFile } from "@/ui/useRunner.ts";
 import { downloadJson, downloadRaster } from "@/ui/lib/raster.ts";
 import { RasterCanvas } from "./RasterCanvas.tsx";
@@ -224,52 +226,65 @@ function ClassifyBlock({ busy }: { busy: boolean }) {
 // ---- 3 · Branch -------------------------------------------------------------
 
 function BranchBlock({ busy }: { busy: boolean }) {
-  const { settings, setSettings, run } = useStore();
+  const { settings, run } = useStore();
+  const setSettings = useStore((s) => s.setSettings);
   const o = settings.overrides;
-  // The control IS the result: once the branch resolves, the segmented control
-  // reflects it. Highlight the effective branch (forced or model-chosen).
-  const effectiveBranch: ForceBranch = o.forceBranch && o.forceBranch !== "auto" ? o.forceBranch : (run.branch ?? "auto");
-  // The ACTUAL pre-whiten prompt used (only meaningful on Branch B): resolves
-  // whether the translucidness addendum is appended, from the classification.
-  const clf = run.classification;
-  const resolvedPreWhiten = clf
-    ? prompts.buildPreWhitenPrompt(clf.hasTranslucidObject, clf.isGraphicDesign)
-    : null;
+  // Effective (live) branch: forced choice wins immediately, else predicted from
+  // the known classification (pins or model), else the resolved run branch.
+  // `decided` is null until forced / predicted from classification / run-resolved;
+  // `eff` biases to B for DISPLAY (matches decideBranch) so the pre-whiten stage
+  // stays visible while undecided. The ✓ only shows on a genuinely decided branch.
+  const decided = effectiveBranch(o.forceBranch, effectiveClassification(o, run.classification)) ?? run.branch;
+  const eff = decided ?? "B";
+  const isB = eff === "B";
+  // The pre-whiten prompt actually used (Branch B): translucidness resolved from
+  // the effective classification, updating live.
+  const effClf = effectiveClassification(o, run.classification);
+  const resolvedPreWhiten =
+    effClf.hasTranslucidObject !== undefined && effClf.isGraphicDesign !== undefined
+      ? prompts.buildPreWhitenPrompt(effClf.hasTranslucidObject, effClf.isGraphicDesign)
+      : prompts.PRE_WHITEN_PROMPT + prompts.TRANSLUCIDNESS_PROMPT;
 
   return (
     <>
-      <Section label="branch" editable info="Auto lets the classifier decide; the chosen route lights up once resolved. Force A or B to experiment.">
-        <div className="flex gap-1.5">
+      <Section label="branch" editable info="Auto lets the classifier decide; force A or B to experiment. Branch-conditional views below update live with your choice.">
+        <div className="flex items-center gap-1.5">
           {(["auto", "A", "B"] as ForceBranch[]).map((b) => (
             <Button key={b} size="sm" disabled={busy} variant={(o.forceBranch ?? "auto") === b ? "default" : "outline"} onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, forceBranch: b } }))}>
-              {b}{b !== "auto" && effectiveBranch === b && run.branch ? " ✓" : ""}
+              {b}{b !== "auto" && decided === b ? " ✓" : ""}
             </Button>
           ))}
-          {run.branchReason && <span className="ml-1 self-center text-[10px] text-muted-foreground">{run.branch === "A" ? "→ A" : run.branch === "B" ? "→ B" : ""}</span>}
+          {decided && <span className="ml-1 text-[10px] text-muted-foreground">effective → <span className="text-primary">{decided}</span></span>}
         </div>
         {run.branchReason && <span className="text-[10px] text-muted-foreground">{run.branchReason}</span>}
+        {!run.branchReason && eff && <span className="text-[10px] text-muted-foreground">{isB ? "pre-whiten, then recolor over 4 backgrounds" : "skip pre-whiten, recolor over 4 backgrounds"}</span>}
       </Section>
 
-      {/* pre-whitened is a genuine PRODUCT (Branch B), not auto-info — keep it */}
-      {(run.branch === "B" || run.preWhiten) && (
-        <div className="flex min-h-0 flex-1 flex-col gap-1 rounded-md bg-muted/30 p-2">
-          <span className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">pre-whitened (product)</span>
-            <Info text="Branch B removes the background first. This transparent PNG is the input to the recolor stage." />
-          </span>
-          <div className="checker flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded border border-border">
-            {run.preWhiten ? (
-              <DownloadableImage image={run.preWhiten.image} filename="pre-whitened.png" className="h-full w-full" />
-            ) : (
-              <span className="p-3 text-center text-[10px] text-muted-foreground">generating…</span>
-            )}
+      {/* pre-whiten stage — only exists on Branch B; shown live for the effective branch */}
+      {isB ? (
+        <>
+          <div className="flex min-h-0 flex-1 flex-col gap-1 rounded-md bg-muted/30 p-2">
+            <span className="flex items-center gap-1.5">
+              <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">pre-whitened (product)</span>
+              <Info text="Branch B removes the background first. This transparent PNG is the input to the recolor stage." />
+            </span>
+            <div className="checker flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded border border-border">
+              {run.preWhiten ? (
+                <DownloadableImage image={run.preWhiten.image} filename="pre-whitened.png" className="h-full w-full" />
+              ) : (
+                <span className="p-3 text-center text-[10px] text-muted-foreground">{run.running ? "generating…" : "produced when you Run"}</span>
+              )}
+            </div>
           </div>
-        </div>
+          <Section label="pre-whiten prompt used" info="The exact prompt sent to Gemini to remove the background, with the translucidness addendum resolved from the classification. Read-only.">
+            <ReadOnlyText>{resolvedPreWhiten}</ReadOnlyText>
+          </Section>
+        </>
+      ) : (
+        <Section label="pre-whiten" info="Only Branch B pre-whitens. Branch A recolors the input directly, so this stage is skipped.">
+          <span className="text-[11px] text-muted-foreground">Skipped on Branch A — the input is recolored directly.</span>
+        </Section>
       )}
-
-      <Section label="pre-whiten prompt used (Branch B)" info="The exact prompt sent to Gemini to remove the background — with the translucidness addendum resolved from the classification. Read-only.">
-        <ReadOnlyText>{resolvedPreWhiten ?? prompts.PRE_WHITEN_PROMPT}</ReadOnlyText>
-      </Section>
     </>
   );
 }
@@ -281,10 +296,14 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
   const targets = settings.overrides.colorTargets ?? settings.colorTargets;
   const variants = run.variants;
   const result = run.result;
-  // Only the CHOSEN recolor template is used, with variables substituted. There
-  // is one call PER background, so we show the concrete prompt for each hex.
-  const isDesign = run.branch ? run.branch === "B" : true;
-  const predom = run.branch === "B" ? "branco" : run.classification?.colorName ?? "{predominant_color}";
+  // Branch-conditional, LIVE: the effective branch (forced pin or predicted from
+  // classification) selects which recolor template + variable is shown, updating
+  // in realtime as the user forces A/B — not waiting for a run.
+  const o = settings.overrides;
+  const effClf = effectiveClassification(o, run.classification);
+  const eff = effectiveBranch(o.forceBranch, effClf) ?? run.branch ?? "B";
+  const isDesign = eff === "B";
+  const predom = eff === "B" ? "branco" : effClf.colorName ?? "{predominant_color}";
   const promptFor = (hex: string) =>
     isDesign
       ? prompts.DESIGN_PROMPT_TEMPLATE.replace("{current_color}", hex).trim()
@@ -317,6 +336,11 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
             </ReadOnlyText>
           ))}
         </div>
+        {/* the other branch's template stays VISIBLE (collapsed) so no prompt disappears */}
+        <details className="w-full">
+          <summary className="cursor-pointer text-[10px] text-muted-foreground">other branch template ({isDesign ? "non-design/A" : "design/B"}, not used this branch)</summary>
+          <ReadOnlyText>{isDesign ? prompts.PROMPT_TEMPLATE : prompts.DESIGN_PROMPT_TEMPLATE}</ReadOnlyText>
+        </details>
       </div>
 
       {/* live preview — during generation the variants SPLIT+MERGE into one frame

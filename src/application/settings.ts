@@ -43,6 +43,16 @@ export function effectiveTargets(s: PipelineSettings): ColorTarget[] {
   return s.overrides.colorTargets ?? s.colorTargets;
 }
 
+/** Merge classifier pins (overrides) on top of the model result, so UI views
+ * that depend on the classification update live as pins change and fill in from
+ * the model once it resolves. Pins always win. */
+export function effectiveClassification(
+  o: FlowOverrides,
+  fromModel: Partial<ColorClassification> | null | undefined,
+): Partial<ColorClassification> {
+  return { ...(fromModel ?? {}), ...(o.classification ?? {}) };
+}
+
 /** True if every classifier flag is pinned (so we can skip the OpenAI call). */
 export function classificationFullyPinned(o: FlowOverrides): o is FlowOverrides & {
   classification: ColorClassification;

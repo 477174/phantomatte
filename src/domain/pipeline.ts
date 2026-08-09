@@ -7,6 +7,29 @@ export const BRANCH2_COLOR = "branco";
 export type Branch = "A" | "B";
 export type ForceBranch = Branch | "auto";
 
+/**
+ * Predict the effective branch WITHOUT running anything, so the UI can update
+ * branch-conditional views live as the user forces a branch or pins flags:
+ *  - a forced (non-auto) branch wins immediately;
+ *  - else, if enough classification is known (from the model result or pins),
+ *    apply the same rule as decideBranch;
+ *  - else null (undecided until Run).
+ */
+export function effectiveBranch(
+  forceBranch: ForceBranch | undefined,
+  classification: Partial<ColorClassification> | null | undefined,
+): Branch | null {
+  if (forceBranch && forceBranch !== "auto") return forceBranch;
+  if (
+    classification &&
+    classification.isGraphicDesign !== undefined &&
+    classification.isBackgroundASolidColor !== undefined
+  ) {
+    return classification.isGraphicDesign && !classification.isBackgroundASolidColor ? "A" : "B";
+  }
+  return null;
+}
+
 export interface BranchDecision {
   branch: Branch;
   /** which image feeds the recolor stage */
