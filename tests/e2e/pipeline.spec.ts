@@ -50,14 +50,14 @@ async function setKeysAndUpload(page: Page) {
   // upload via the hidden file input, then wait for the async decode to land
   const png = Buffer.from(PNG_1x1, "base64");
   await page.setInputFiles('input[type="file"]', { name: "test.png", mimeType: "image/png", buffer: png });
-  // wait for the async decode to populate inputImage (dropzone shows dimensions)
-  await expect(page.getByText(/\d+×\d+/)).toBeVisible();
+  // wait for the async decode to populate inputImage (dimensions shown)
+  await expect(page.getByText(/\d+×\d+/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled();
 }
 
 test("VERIFY-1: built bundle mounts under the Pages base path", async ({ page }) => {
   await page.goto("./");
-  await expect(page.getByRole("heading", { name: /phantomatte/i })).toBeVisible();
+  await expect(page.getByAltText("Phantomatte")).toBeVisible();
 });
 
 test("full Branch B flow renders a matte + inspector internals", async ({ page }) => {
@@ -66,9 +66,11 @@ test("full Branch B flow renders a matte + inspector internals", async ({ page }
   await setKeysAndUpload(page);
   await page.getByRole("button", { name: /run pipeline/i }).click();
 
-  // matte canvas appears
+  // final matte canvas appears inside the pipeline's center block
   await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
-  // inspector shows classification + estimated backgrounds
+  await expect(page.getByText("final αPNG")).toBeVisible();
+  // open the inspector dialog for the internals
+  await page.getByRole("button", { name: /inspector/i }).click();
   await expect(page.getByText("PipelineCompleted")).toBeVisible();
   await expect(page.getByText(/estimated backgrounds/i)).toBeVisible();
   await expect(page.getByText("Recolor variants (4/4)")).toBeVisible();
@@ -80,8 +82,8 @@ test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)"
   await setKeysAndUpload(page);
   await page.getByRole("button", { name: /run pipeline/i }).click();
   await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
-  // branch A shown in inspector
-  await expect(page.getByText(/^A$/)).toBeVisible();
+  // branch A shown large in the Branch block
+  await expect(page.getByText("A", { exact: true })).toBeVisible();
 });
 
 test("keys persist across reload", async ({ page }) => {

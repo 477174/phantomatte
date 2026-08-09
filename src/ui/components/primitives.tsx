@@ -97,3 +97,20 @@ export function Badge({ className, ...props }: React.HTMLAttributes<HTMLSpanElem
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return <label className={cn("text-xs font-medium text-muted-foreground", className)} {...props} />;
 }
+
+export function Dialog({ open, onClose, title, children, className }: { open: boolean; onClose: () => void; title?: string; children: React.ReactNode; className?: string }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" onClick={onClose}>
+      <Card className={cn("flex max-h-[85vh] w-full max-w-lg flex-col", className)} onClick={(e) => e.stopPropagation()}>
+        {title && (
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>{title}</CardTitle>
+            <Button size="icon" variant="ghost" aria-label="close" onClick={onClose}>✕</Button>
+          </CardHeader>
+        )}
+        <div className="overflow-auto p-4">{children}</div>
+      </Card>
+    </div>
+  );
+}
