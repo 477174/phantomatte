@@ -1,0 +1,112 @@
+// Run lifecycle: phase transitions, lever lock, reset clears session, and
+// persistence hydrate across a simulated page reload.
+
+import { describe, it, expect, beforeEach } from "vitest";
+import { useStore } from "@/ui/store.ts";
+import { defaultSettings } from "@/application/settings.ts";
+import { loadSession, clearSession } from "@/adapters/outbound/sessionStore.ts";
+import type { ExtractionResult, RasterImage } from "@/domain/models.ts";
+
+const img = (): RasterImage => ({ width: 1, height: 1, channels: 3, data: new Uint8Array([1, 2, 3]) });
+const result = (): ExtractionResult => ({
+  rgba: img(), alpha: img(), estimatedBackgrounds: {},
+  classification: { colorName: "azul", isGraphicDesign: false, isBackgroundASolidColor: true, hasTranslucidObject: false },
+  checkerPreview: null, bluePreview: null, fitErrorMap: null,
+});
+
+beforeEach(async () => {
+  localStorage.clear();
+  await clearSession();
+  useStore.setState({ settings: defaultSettings(), inputImage: null, run: useStore.getState().run, locked: false, hydrated: false });
+  useStore.getState().resetRun();
+});
+
+describe("run lifecycle + session persistence", () => {
+  it("idle → running locks levers; settled stays locked until reset", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    expect(useStore.getState().locked).toBe(false);
+    expect(useStore.getState().run.phase).toBe("idle");
+
+    s.startRun();
+    expect(useStore.getState().run.phase).toBe("running");
+    expect(useStore.getState().locked).toBe(true);
+
+    useStore.getState().applyEvent({ type: "PipelineCompleted", runId: "r", result: result() });
+    expect(useStore.getState().run.phase).toBe("done");
+    expect(useStore.getState().locked).toBe(true); // STILL locked after completion
+
+    useStore.getState().resetRun();
+    expect(useStore.getState().run.phase).toBe("idle");
+    expect(useStore.getState().locked).toBe(false);
+  });
+
+  it("cannot swap the input image while locked", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    const before = useStore.getState().inputImage;
+    useStore.getState().setInputImage({ width: 9, height: 9, channels: 3, data: new Uint8Array(9 * 9 * 3) });
+    expect(useStore.getState().inputImage).toBe(before); // unchanged
+  });
+
+  it("persists a running/settled session and clears it on reset", async () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    useStore.getState().applyEvent({ type: "PipelineCompleted", runId: "r", result: result() });
+    // allow async saveSession to flush
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await loadSession()).not.toBeNull();
+
+    useStore.getState().resetRun();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await loadSession()).toBeNull();
+  });
+
+  it("hydrate restores a settled session (done stays locked)", async () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    useStore.getState().applyEvent({ type: "BranchSelected", runId: "r", branch: "A", effectiveColor: "azul", isDesign: false, reason: "x" });
+    useStore.getState().applyEvent({ type: "PipelineCompleted", runId: "r", result: result() });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // simulate reload: wipe in-memory state, then hydrate from IDB
+    useStore.setState({ run: { ...useStore.getState().run, phase: "idle", running: false }, locked: false, inputImage: null, hydrated: false });
+    await useStore.getState().hydrate();
+
+    const st = useStore.getState();
+    expect(st.hydrated).toBe(true);
+    expect(st.run.phase).toBe("done");
+    expect(st.locked).toBe(true);
+    expect(st.run.branch).toBe("A");
+    expect(st.inputImage).not.toBeNull();
+  });
+
+  it("hydrate marks an interrupted (still-running) session as failed", async () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    useStore.getState().applyEvent({ type: "ClassificationStarted", runId: "r" });
+    await new Promise((r) => setTimeout(r, 20));
+
+    useStore.setState({ run: { ...useStore.getState().run, phase: "idle", running: false }, locked: false, inputImage: null, hydrated: false });
+    await useStore.getState().hydrate();
+
+    const st = useStore.getState();
+    expect(st.run.phase).toBe("failed");
+    expect(st.run.error).toMatch(/interrupted/i);
+    expect(st.locked).toBe(true);
+  });
+
+  it("frozen settings: forcing a branch is captured live and survives into the run", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.setSettings((c) => ({ ...c, overrides: { ...c.overrides, forceBranch: "A" } }));
+    expect(useStore.getState().settings.overrides.forceBranch).toBe("A");
+    s.startRun();
+    // the pipeline uses the same settings SSOT; forcing stays A (not overwritten)
+    expect(useStore.getState().settings.overrides.forceBranch).toBe("A");
+  });
+});

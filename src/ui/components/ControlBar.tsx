@@ -7,8 +7,9 @@ import { rasterToUrl } from "@/ui/lib/raster.ts";
 import { Button } from "./primitives.tsx";
 
 export function ControlBar() {
-  const { inputImage, hasKeys, run } = useStore();
+  const { inputImage, hasKeys, run, resetRun } = useStore();
   const { run: doRun, cancel } = useRunner();
+  const settled = run.phase === "done" || run.phase === "failed" || run.phase === "cancelled";
 
   async function download(kind: "rgba" | "alpha") {
     const img = kind === "rgba" ? run.result?.rgba : run.result?.alpha;
@@ -23,9 +24,16 @@ export function ControlBar() {
 
   return (
     <div className="flex items-center gap-3 border-t border-border bg-card px-4 py-1.5">
-      <Button size="sm" disabled={!inputImage || !hasKeys || run.running} onClick={doRun}>
-        {run.running ? "Running…" : "Run pipeline"}
-      </Button>
+      {/* Run is ONLY available in idle. While running → Cancel. When settled the
+          run is frozen — the only action is Reset, which clears the session and
+          returns to idle ("Run pipeline again"). */}
+      {settled ? (
+        <Button size="sm" onClick={resetRun}>Reset (Run pipeline again)</Button>
+      ) : (
+        <Button size="sm" disabled={!inputImage || !hasKeys || run.running} onClick={doRun}>
+          {run.running ? "Running…" : "Run pipeline"}
+        </Button>
+      )}
       {run.running && <Button size="sm" variant="destructive" onClick={cancel}>Cancel</Button>}
       {run.running && (
         <div className="h-1 w-40 overflow-hidden rounded bg-muted">
@@ -34,8 +42,9 @@ export function ControlBar() {
       )}
       {!inputImage && <span className="text-xs text-muted-foreground">choose an image in block 1</span>}
       {inputImage && !hasKeys && <span className="text-xs text-destructive">add API keys to run</span>}
-      {run.cancelled && <span className="text-xs text-yellow-500">cancelled</span>}
-      {run.error && <span className="text-xs text-destructive">failed at {run.failedStage}</span>}
+      {run.phase === "done" && <span className="text-xs text-primary">complete — frozen until reset</span>}
+      {run.cancelled && <span className="text-xs text-yellow-500">cancelled — reset to run again</span>}
+      {run.error && <span className="text-xs text-destructive">failed at {run.failedStage} — reset to run again</span>}
       {run.result && (
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="outline" onClick={() => download("rgba")}>↓ RGBA</Button>

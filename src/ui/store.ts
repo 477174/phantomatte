@@ -8,9 +8,18 @@ import { defaultSettings, type PipelineSettings } from "@/application/settings.t
 import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage } from "@/domain/models.ts";
 import type { Branch } from "@/domain/pipeline.ts";
 import type { CallUsage } from "@/domain/pricing.ts";
+import { saveSession, loadSession, clearSession } from "@/adapters/outbound/sessionStore.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
+
+/**
+ * Run lifecycle. Only `idle` allows editing levers / picking an image / Running.
+ * `running` locks everything and shows Cancel. `done`/`failed`/`cancelled` are
+ * SETTLED: still fully locked — the user must Reset (which clears the session)
+ * to edit again and "Run pipeline again".
+ */
+export type RunPhase = "idle" | "running" | "done" | "failed" | "cancelled";
 
 export interface Keys {
   openai: string;
@@ -24,6 +33,7 @@ export interface StageLog {
 }
 
 interface RunState {
+  phase: RunPhase;
   running: boolean;
   cancelled: boolean;
   failedStage: Stage | null;
@@ -44,6 +54,7 @@ interface RunState {
 }
 
 const emptyRun = (): RunState => ({
+  phase: "idle",
   running: false,
   cancelled: false,
   failedStage: null,
@@ -63,12 +74,24 @@ const emptyRun = (): RunState => ({
   solveStarted: false,
 });
 
+/** Everything needed to restore a session verbatim after a page reload. */
+interface SessionSnapshot {
+  run: RunState;
+  /** the levers FROZEN at run start (what the pipeline is actually using) */
+  frozenSettings: PipelineSettings;
+  inputImage: RasterImage | null;
+}
+
 interface AppStore {
   keys: Keys;
   hasKeys: boolean;
   settings: PipelineSettings;
   inputImage: RasterImage | null;
   run: RunState;
+  /** true while the run is running OR settled — no lever may be edited */
+  locked: boolean;
+  /** set once on mount after attempting to restore a persisted session */
+  hydrated: boolean;
   setKeys: (k: Keys) => void;
   clearKeys: () => void;
   setSettings: (fn: (s: PipelineSettings) => PipelineSettings) => void;
@@ -76,7 +99,10 @@ interface AppStore {
   startRun: () => void;
   applyEvent: (e: PipelineEvent) => void;
   resetRun: () => void;
+  hydrate: () => Promise<void>;
 }
+
+const isLocked = (p: RunPhase): boolean => p !== "idle";
 
 function loadKeys(): Keys {
   try {
@@ -94,12 +120,28 @@ function loadSettings(): PipelineSettings {
   }
 }
 
+/** Persist the current session (fire-and-forget; never blocks the run). */
+function persist(state: Pick<AppStore, "run" | "settings" | "inputImage">): void {
+  if (state.run.phase === "idle") {
+    void clearSession();
+    return;
+  }
+  const snapshot: SessionSnapshot = {
+    run: state.run,
+    frozenSettings: state.settings,
+    inputImage: state.inputImage,
+  };
+  void saveSession(snapshot);
+}
+
 export const useStore = create<AppStore>((set, get) => ({
   keys: loadKeys(),
   hasKeys: !!(loadKeys().openai && loadKeys().gemini),
   settings: loadSettings(),
   inputImage: null,
   run: emptyRun(),
+  locked: false,
+  hydrated: false,
 
   setKeys: (k) => {
     localStorage.setItem(KEYS_LS, JSON.stringify(k));
@@ -114,9 +156,34 @@ export const useStore = create<AppStore>((set, get) => ({
     localStorage.setItem(SETTINGS_LS, JSON.stringify(next));
     set({ settings: next });
   },
-  setInputImage: (img) => set({ inputImage: img, run: emptyRun() }),
-  startRun: () => set({ run: { ...emptyRun(), running: true } }),
-  resetRun: () => set({ run: emptyRun() }),
+  setInputImage: (img) => {
+    if (get().locked) return; // cannot swap the image mid/after a run until reset
+    set({ inputImage: img, run: emptyRun(), locked: false });
+  },
+  startRun: () => {
+    const run: RunState = { ...emptyRun(), phase: "running", running: true };
+    set({ run, locked: true });
+    persist(get());
+  },
+  resetRun: () => {
+    // the ONLY path back to idle: clears the persisted session + unlocks levers
+    void clearSession();
+    set({ run: emptyRun(), locked: false });
+  },
+  hydrate: async () => {
+    const snap = await loadSession<SessionSnapshot>();
+    if (snap && snap.run && snap.run.phase !== "idle") {
+      // a run was in flight or settled when the page unloaded. If it was still
+      // "running" it can't resume (the in-memory pipeline is gone) — mark it
+      // interrupted so the UI offers a view + Reset, keeping all artifacts.
+      const run = snap.run.phase === "running"
+        ? { ...snap.run, phase: "failed" as RunPhase, running: false, error: snap.run.error ?? "interrupted by page reload", failedStage: snap.run.failedStage ?? ("solve" as Stage) }
+        : snap.run;
+      set({ run, settings: snap.frozenSettings, inputImage: snap.inputImage, locked: isLocked(run.phase), hydrated: true });
+    } else {
+      set({ hydrated: true });
+    }
+  },
 
   applyEvent: (e) =>
     set((state) => {
@@ -156,18 +223,25 @@ export const useStore = create<AppStore>((set, get) => ({
         case "PipelineCompleted":
           run.result = e.result;
           run.running = false;
+          run.phase = "done";
           break;
         case "PipelineFailed":
           run.failedStage = e.stage;
           run.error = e.error;
           run.running = false;
+          run.phase = "failed";
           break;
         case "PipelineCancelled":
           run.cancelled = true;
           run.running = false;
+          run.phase = "cancelled";
           break;
       }
-      return { run };
+      // persist every step so a reload restores in-flight progress + artifacts;
+      // settled phases stay locked until the user Resets.
+      const next = { run, locked: isLocked(run.phase) };
+      persist({ run, settings: state.settings, inputImage: state.inputImage });
+      return next;
     }),
 }));
 

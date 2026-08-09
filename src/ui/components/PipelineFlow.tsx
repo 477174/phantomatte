@@ -46,14 +46,15 @@ function Block({ title, num, info, state, children, wide }: { title: string; num
 }
 
 function Section({ label, info, children, editable }: { label: string; info?: string; children: ReactNode; editable?: boolean }) {
+  const locked = useStore((s) => s.locked);
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-muted/30 p-2">
       <span className="flex items-center gap-1.5">
         <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
         {info && <Info text={info} />}
         {editable !== undefined && (
-          <span className={`ml-auto rounded px-1 text-[8px] uppercase tracking-wide ${editable ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"}`}>
-            {editable ? "editable" : "read-only"}
+          <span className={`ml-auto rounded px-1 text-[8px] uppercase tracking-wide ${editable && locked ? "bg-yellow-500/20 text-yellow-600 dark:text-yellow-400" : editable ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"}`}>
+            {editable ? (locked ? "locked — reset to edit" : "editable") : "read-only"}
           </span>
         )}
       </span>
@@ -69,9 +70,11 @@ function ReadOnlyText({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------------------
 
 export function PipelineFlow() {
-  const { inputImage, run, settings } = useStore();
+  const { inputImage, run, settings, locked } = useStore();
   const targetCount = (settings.overrides.colorTargets ?? settings.colorTargets).length;
-  const busy = run.running;
+  // Levers lock the moment a run starts and STAY locked through the settled
+  // phase (done/failed/cancelled) until the user Resets. `busy` == locked.
+  const busy = locked;
 
   // Branch (step 3) is only truly "done" once its own work finished: for Branch
   // B that means the pre-whiten image exists; for A the decision itself suffices.

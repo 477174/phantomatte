@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "@/ui/store.ts";
 import { Button, Dialog } from "./components/primitives.tsx";
 import { TooltipProvider } from "./components/tooltip.tsx";
@@ -10,9 +10,14 @@ import { EventStream } from "./components/EventStream.tsx";
 import { UsagePanel } from "./components/UsagePanel.tsx";
 
 export function App() {
-  const { hasKeys } = useStore();
+  const { hasKeys, run, hydrated, hydrate, resetRun } = useStore();
   const [showKeys, setShowKeys] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+
+  // Restore a persisted session on first mount (survives page reload).
+  useEffect(() => { void hydrate(); }, [hydrate]);
+
+  const interrupted = run.phase === "failed" && run.error === "interrupted by page reload";
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -27,6 +32,13 @@ export function App() {
           <Button size="sm" variant="outline" onClick={() => setShowKeys(true)}>{hasKeys ? "keys ✓" : "add keys"}</Button>
         </div>
       </header>
+
+      {interrupted && hydrated && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-yellow-500/40 bg-yellow-500/10 px-4 py-1.5 text-xs text-yellow-600 dark:text-yellow-400">
+          <span>A run was interrupted by a page reload. Its partial results are restored below.</span>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={resetRun}>Reset &amp; start over</Button>
+        </div>
+      )}
 
       <main className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2">
         <div className="min-h-0 flex-1">
