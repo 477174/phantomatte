@@ -264,8 +264,12 @@ export const useStore = create<AppStore>((set, get) => ({
     persist(get());
   },
   resumeRun: () => {
-    // keep classification / preWhiten / variants / usage / events; clear the
-    // terminal flags and re-enter running. The use case reuses cached artifacts.
+    // The use case REPLAYS the whole pipeline, re-emitting PreWhitenCompleted /
+    // RecolorCompleted for BOTH reused and freshly-generated artifacts. So we
+    // must clear the live output collections here — otherwise those re-emitted
+    // events accumulate ON TOP of the restored ones (duplicate/again-generated
+    // variants). The artifacts needed for reuse were already captured into the
+    // ResumeState by useRunner BEFORE this runs, so clearing here is safe.
     const prev = get().run;
     const run: RunState = {
       ...prev,
@@ -274,8 +278,16 @@ export const useStore = create<AppStore>((set, get) => ({
       cancelled: false,
       failedStage: null,
       error: null,
+      // reset ALL outputs so the replay rebuilds them cleanly (no accumulation)
+      preWhiten: null,
+      variants: [],
       result: null,
+      estimatedBackgrounds: null,
+      usage: [],
+      events: [],
       solveFraction: 0,
+      classifyStarted: false,
+      preWhitenStarted: false,
       solveStarted: false,
     };
     set({ run, locked: true });
@@ -385,10 +397,17 @@ export const useStore = create<AppStore>((set, get) => ({
           run.preWhiten = { image: e.image, prompt: e.prompt };
           persistImage(IMG_PREWHITEN, e.image);
           break;
-        case "RecolorCompleted":
-          run.variants = [...run.variants, { target: e.target, image: e.image, prompt: e.prompt }];
+        case "RecolorCompleted": {
+          // upsert by target key so a re-emit (e.g. on Resume replay) REPLACES
+          // the existing variant instead of appending a duplicate
+          const entry = { target: e.target, image: e.image, prompt: e.prompt };
+          const idx = run.variants.findIndex((v) => v.target.key === e.target.key);
+          run.variants = idx >= 0
+            ? run.variants.map((v, i) => (i === idx ? entry : v))
+            : [...run.variants, entry];
           persistImage(imgVariant(e.target.key), e.image);
           break;
+        }
         case "SolveProgress":
           run.solveFraction = e.fraction;
           break;

@@ -17,13 +17,20 @@ export function useRunner() {
     if (!inputImage || !hasKeys) return;
 
     // Build a resume payload from the current run's artifacts BEFORE we mutate
-    // it, so already-billed AI stages are reused instead of re-called.
+    // it, so already-billed AI stages are reused instead of re-called. Only reuse
+    // REAL decoded images — during hydrate a variant/pre-whiten may still hold the
+    // 1x1 placeholder until its blob decodes; reusing that would corrupt output,
+    // so we treat a placeholder-sized image as "not yet available" (re-generate).
+    const isReal = (img?: RasterImage | null): boolean => !!img && img.width > 1 && img.height > 1;
     const resume: ResumeState | undefined =
       mode === "resume"
         ? {
             classification: state.run.classification ?? undefined,
-            preWhiten: state.run.preWhiten ?? undefined,
-            variants: state.run.variants.length ? state.run.variants : undefined,
+            preWhiten: isReal(state.run.preWhiten?.image) ? state.run.preWhiten ?? undefined : undefined,
+            variants: (() => {
+              const real = state.run.variants.filter((v) => isReal(v.image));
+              return real.length ? real : undefined;
+            })(),
           }
         : undefined;
 

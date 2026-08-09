@@ -121,6 +121,42 @@ describe("run lifecycle + session persistence", () => {
     expect(st.run.classification?.colorName).toBe("azul"); // artifact kept
   });
 
+  it("resume does NOT accumulate outputs: replayed variants replace, never stack", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    const big = (): RasterImage => ({ width: 8, height: 8, channels: 4, data: new Uint8Array(8 * 8 * 4) });
+    const T = [
+      { key: "light_gray", hex: "#d8d8d8" },
+      { key: "dark_gray", hex: "#2A2A2A" },
+      { key: "green", hex: "#00b45a" },
+      { key: "pink", hex: "#f26fb0" },
+    ];
+    useStore.getState().applyEvent({ type: "ClassificationCompleted", runId: "r", classification: { colorName: "branco", isGraphicDesign: true, isBackgroundASolidColor: true, hasTranslucidObject: false }, rawArguments: {}, prompt: "p" });
+    useStore.getState().applyEvent({ type: "PreWhitenCompleted", runId: "r", image: big(), prompt: "pw" });
+    // 2 of 4 recolors done, then interrupted at recolor
+    useStore.getState().applyEvent({ type: "RecolorCompleted", runId: "r", target: T[0], image: big(), prompt: "a" });
+    useStore.getState().applyEvent({ type: "RecolorCompleted", runId: "r", target: T[1], image: big(), prompt: "b" });
+    useStore.getState().applyEvent({ type: "PipelineFailed", runId: "r", stage: "recolor", error: "boom" });
+    expect(useStore.getState().run.variants).toHaveLength(2);
+
+    // Resume: outputs cleared, then the use case REPLAYS all 4 (2 reused + 2 new)
+    useStore.getState().resumeRun();
+    expect(useStore.getState().run.variants).toHaveLength(0); // cleared, no stacking base
+    expect(useStore.getState().run.preWhiten).toBeNull();
+
+    // replay: prewhiten + all 4 recolors re-emitted
+    useStore.getState().applyEvent({ type: "PreWhitenCompleted", runId: "r2", image: big(), prompt: "pw" });
+    for (const t of T) useStore.getState().applyEvent({ type: "RecolorCompleted", runId: "r2", target: t, image: big(), prompt: t.key });
+    // exactly 4 variants (not 6), one per key
+    expect(useStore.getState().run.variants).toHaveLength(4);
+    expect(new Set(useStore.getState().run.variants.map((v) => v.target.key)).size).toBe(4);
+
+    // a duplicate re-emit of one key REPLACES, does not append
+    useStore.getState().applyEvent({ type: "RecolorCompleted", runId: "r2", target: T[0], image: big(), prompt: "again" });
+    expect(useStore.getState().run.variants).toHaveLength(4);
+  });
+
   it("high-frequency SolveProgress does NOT hit persistence (no IDB flooding)", async () => {
     const s = useStore.getState();
     s.setInputImage(img());
