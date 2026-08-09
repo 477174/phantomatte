@@ -8,7 +8,7 @@
 //     thread. They are decoded lazily/async on reload, AFTER the image-free meta
 //     has already painted, so hydrate never blocks on megabyte buffers.
 
-import { openDb, txStore, SESSION_STORE } from "./idb.ts";
+import { runTx, SESSION_STORE } from "./idb.ts";
 
 // ---- coalescing write queue (per key: latest-wins, one IDB tx at a time) -----
 
@@ -21,14 +21,11 @@ async function runLoop(key: string): Promise<void> {
     const task = pending.get(key)!;
     pending.delete(key);
     try {
-      const db = await openDb();
       if (task === CLEAR) {
-        await txStore(db, SESSION_STORE, "readwrite", (s) => s.delete(key));
+        await runTx(SESSION_STORE, "readwrite", (s) => s.delete(key));
       } else {
-        await txStore(db, SESSION_STORE, "readwrite", (s) => s.put(task, key));
+        await runTx(SESSION_STORE, "readwrite", (s) => s.put(task, key));
       }
-      // NOTE: never db.close() — the connection is shared/cached and closing it
-      // would break the next transaction (and orphan the versionchange handler).
     } catch {
       // best-effort: a failed persist must never break the live run
     }
@@ -46,8 +43,7 @@ async function read<T>(key: string): Promise<T | null> {
   const l = loops.get(key);
   if (l) await l; // let any queued write/clear for this key land first
   try {
-    const db = await openDb();
-    const v = await txStore<T | undefined>(db, SESSION_STORE, "readonly", (s) => s.get(key) as IDBRequest<T | undefined>);
+    const v = await runTx<T | undefined>(SESSION_STORE, "readonly", (s) => s.get(key) as IDBRequest<T | undefined>);
     return v ?? null;
   } catch {
     return null;

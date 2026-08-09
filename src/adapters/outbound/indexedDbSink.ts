@@ -8,7 +8,7 @@
 
 import type { RasterImage } from "@/domain/models.ts";
 import type { ArtifactSinkPort } from "@/application/ports.ts";
-import { openDb, txStore, RUNS_STORE } from "./idb.ts";
+import { runTx, RUNS_STORE } from "./idb.ts";
 
 interface IndexRow {
   kind: "index";
@@ -23,8 +23,9 @@ interface ImageRow { kind: "image"; width: number; height: number; channels: num
 const idxKey = (runId: string) => `idx::${runId}`;
 const artKey = (runId: string, name: string) => `${runId}::${name}`;
 
-const tx = <T>(db: IDBDatabase, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>) =>
-  txStore<T>(db, RUNS_STORE, mode, fn);
+// each call is its own short-lived connection+transaction (see idb.ts runTx)
+const tx = <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>) =>
+  runTx<T>(RUNS_STORE, mode, fn);
 
 export class IndexedDbSink implements ArtifactSinkPort {
   private index: IndexRow;
@@ -34,50 +35,47 @@ export class IndexedDbSink implements ArtifactSinkPort {
   }
 
   async recordJson(key: string, payload: unknown): Promise<void> {
-    const db = await openDb();
-    await tx(db, "readwrite", (s) => s.put({ kind: "json", payload } as JsonRow, artKey(this.runId, key)));
+    await tx("readwrite", (s) => s.put({ kind: "json", payload } as JsonRow, artKey(this.runId, key)));
     if (!this.index.json.includes(key)) this.index.json.push(key);
-    await tx(db, "readwrite", (s) => s.put(this.index, idxKey(this.runId)));
-    await this.evictOnce(db); // shared connection — never close()
+    await tx("readwrite", (s) => s.put(this.index, idxKey(this.runId)));
+    await this.evictOnce();
   }
 
   async recordImage(key: string, image: RasterImage): Promise<void> {
     // Write ONLY this image as its own row; never re-serialize prior artifacts.
     const row: ImageRow = { kind: "image", width: image.width, height: image.height, channels: image.channels, data: image.data };
-    const db = await openDb();
-    await tx(db, "readwrite", (s) => s.put(row, artKey(this.runId, key)));
+    await tx("readwrite", (s) => s.put(row, artKey(this.runId, key)));
     if (!this.index.images.includes(key)) this.index.images.push(key);
-    await tx(db, "readwrite", (s) => s.put(this.index, idxKey(this.runId)));
-    await this.evictOnce(db); // shared connection — never close()
+    await tx("readwrite", (s) => s.put(this.index, idxKey(this.runId)));
+    await this.evictOnce();
   }
 
   /** Once per run: drop the oldest runs beyond `cap`. Reads only index rows
    * (getAllKeys + small metadata), never image buffers. */
-  private async evictOnce(db: IDBDatabase): Promise<void> {
+  private async evictOnce(): Promise<void> {
     if (this.evicted) return;
     this.evicted = true;
-    const keys = (await tx<IDBValidKey[]>(db, "readonly", (s) => s.getAllKeys() as IDBRequest<IDBValidKey[]>)).map(String);
+    const keys = (await tx<IDBValidKey[]>("readonly", (s) => s.getAllKeys() as IDBRequest<IDBValidKey[]>)).map(String);
     const idxKeys = keys.filter((k) => k.startsWith("idx::"));
     if (idxKeys.length <= this.cap) return;
     const rows: IndexRow[] = [];
     for (const k of idxKeys) {
-      const r = await tx<IndexRow | undefined>(db, "readonly", (s) => s.get(k) as IDBRequest<IndexRow | undefined>);
+      const r = await tx<IndexRow | undefined>("readonly", (s) => s.get(k) as IDBRequest<IndexRow | undefined>);
       if (r) rows.push(r);
     }
     const drop = rows.sort((a, b) => a.createdAt - b.createdAt).slice(0, rows.length - this.cap);
     for (const r of drop) {
-      await tx(db, "readwrite", (s) => s.delete(idxKey(r.runId)));
-      for (const name of [...r.json, ...r.images]) await tx(db, "readwrite", (s) => s.delete(artKey(r.runId, name)));
+      await tx("readwrite", (s) => s.delete(idxKey(r.runId)));
+      for (const name of [...r.json, ...r.images]) await tx("readwrite", (s) => s.delete(artKey(r.runId, name)));
     }
   }
 }
 
 export async function listRuns(): Promise<Array<{ runId: string; createdAt: number }>> {
-  const db = await openDb();
-  const keys = (await tx<IDBValidKey[]>(db, "readonly", (s) => s.getAllKeys() as IDBRequest<IDBValidKey[]>)).map(String);
+  const keys = (await tx<IDBValidKey[]>("readonly", (s) => s.getAllKeys() as IDBRequest<IDBValidKey[]>)).map(String);
   const out: Array<{ runId: string; createdAt: number }> = [];
   for (const k of keys.filter((x) => x.startsWith("idx::"))) {
-    const r = await tx<IndexRow | undefined>(db, "readonly", (s) => s.get(k) as IDBRequest<IndexRow | undefined>);
+    const r = await tx<IndexRow | undefined>("readonly", (s) => s.get(k) as IDBRequest<IndexRow | undefined>);
     if (r) out.push({ runId: r.runId, createdAt: r.createdAt });
   }
   return out.sort((a, b) => b.createdAt - a.createdAt);

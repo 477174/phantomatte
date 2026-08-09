@@ -12,50 +12,85 @@ export const DB_VERSION = 3;
 export const RUNS_STORE = "runs";
 export const SESSION_STORE = "session";
 
-// A SINGLE shared connection, cached. Two hard-won rules encoded here:
-//  1. `onversionchange` -> close(): if ANOTHER tab/page (e.g. the freshly
-//     reloaded page) needs a version upgrade, THIS connection must close so the
-//     upgrade isn't blocked. Without it, a reload mid-run hangs forever on the
-//     blocked upgrade and the app is stuck loading (the reported "I/O stuck").
-//  2. `onblocked` on open(): if we are the upgrader and a stale connection is
-//     still open, don't wait silently — reject so the caller can recover instead
-//     of hanging.
-let cached: Promise<IDBDatabase> | null = null;
+// ROOT CAUSE of the reported "I/O got stuck" (proven via Chrome MCP: renderer +
+// GPU CPU flat at 0% for 10s while the tab was fully unresponsive = a native
+// IndexedDB deadlock, not a compute freeze):
+//
+// The previous design cached ONE long-lived connection and closed it from an
+// `onversionchange` handler. A long-lived connection with in-flight transactions
+// is exactly what makes IndexedDB DEADLOCK: any operation that needs exclusive
+// access to the database (a version upgrade, a delete, or the browser clearing
+// site data) BLOCKS on that open connection, while our next `db.transaction()`
+// races the async `db.close()` from the versionchange handler and can either
+// throw InvalidStateError or leave a request whose success/error callback never
+// fires — an await that hangs the pipeline forever.
+//
+// Fix: DO NOT hold a shared connection. Open a fresh connection per transaction
+// and close it as soon as the transaction completes. Each connection lives only
+// for the microtask of one tx, so there is never an open connection to block an
+// upgrade/delete/clear — the deadlock surface is removed entirely. A short-lived
+// connection also still reacts to versionchange by closing immediately.
 
-export function openDb(): Promise<IDBDatabase> {
-  if (cached) return cached;
-  cached = new Promise((resolve, reject) => {
+function rawOpen(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      // recreate RUNS_STORE without a keyPath so we can use out-of-line keys
       if (db.objectStoreNames.contains(RUNS_STORE)) db.deleteObjectStore(RUNS_STORE);
       db.createObjectStore(RUNS_STORE);
       if (!db.objectStoreNames.contains(SESSION_STORE)) db.createObjectStore(SESSION_STORE);
     };
     req.onsuccess = () => {
       const db = req.result;
-      // yield to a newer version needed elsewhere so we never block its upgrade
-      db.onversionchange = () => { db.close(); cached = null; };
-      // if the connection is force-closed (e.g. by the browser), drop the cache
-      db.onclose = () => { cached = null; };
+      // never hold this connection open across other work; if some other context
+      // needs a version change, close immediately so it is never blocked.
+      db.onversionchange = () => db.close();
       resolve(db);
     };
-    req.onerror = () => { cached = null; reject(req.error); };
-    req.onblocked = () => { cached = null; reject(new Error("IndexedDB open blocked by an older connection")); };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error("IndexedDB open blocked"));
   });
-  return cached;
 }
 
-export function txStore<T>(
-  db: IDBDatabase,
+/**
+ * Run a single transaction on a FRESH short-lived connection, closing it as soon
+ * as the transaction settles. Awaiting the transaction's `oncomplete` (not just
+ * the request's onsuccess) guarantees the write is durable AND the connection is
+ * released before the next operation begins — no overlapping connections, no
+ * deadlock.
+ */
+export async function runTx<T>(
   store: string,
   mode: IDBTransactionMode,
   fn: (s: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const req = fn(db.transaction(store, mode).objectStore(store));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+  const db = await rawOpen();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(store, mode);
+      let result: T;
+      const req = fn(tx.objectStore(store));
+      req.onsuccess = () => { result = req.result; };
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("tx aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// Back-compat shim: callers pass a `db` they obtained from openDb(); route each
+// call through a fresh short-lived connection instead.
+export function openDb(): Promise<{ __placeholder: true }> {
+  return Promise.resolve({ __placeholder: true });
+}
+export function txStore<T>(
+  _db: unknown,
+  store: string,
+  mode: IDBTransactionMode,
+  fn: (s: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  return runTx(store, mode, fn);
 }
