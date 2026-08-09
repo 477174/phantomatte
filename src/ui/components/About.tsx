@@ -8,11 +8,12 @@ export function About() {
       </p>
       <p className="font-medium text-foreground">The method — 4-background triangulation matting</p>
       <p>
-        A classifier (OpenAI) decides whether the subject is a graphic design on a non-solid background
-        (Branch A → recolor directly) or anything else (Branch B → remove the background, then composite
-        the subject over four known solid colors: light gray, dark gray, green, pink). Because the same
-        foreground appears over four different backgrounds, an over-determined least-squares solve
-        (12 equations, 4 unknowns per pixel) recovers the true per-pixel alpha and unmatted color —
+        A classifier (OpenAI) picks the branch. Both branches recolor the subject over four known solid
+        colors (light gray, dark gray, green, pink) and then run the same triangulation solve — the only
+        difference is the pre-step: Branch B first removes the background (pre-whiten), while Branch A
+        (a graphic design already on a non-solid background) skips that and recolors directly. Because
+        the same foreground appears over four different backgrounds, an over-determined least-squares
+        solve (12 equations, 4 unknowns per pixel) recovers the true per-pixel alpha and unmatted color —
         including semi-transparent regions like glass and hair that binary background removers destroy.
       </p>
       <p className="font-medium text-foreground">Research mode</p>

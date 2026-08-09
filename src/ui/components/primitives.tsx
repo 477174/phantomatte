@@ -2,6 +2,7 @@
 // the interactive shadcn CLI. Accessible, dark-first.
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/ui/lib/utils.ts";
 
@@ -99,21 +100,44 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn("text-xs font-medium text-muted-foreground", className)} {...props} />;
 }
 
-/** A small "?" that reveals an explanation on hover/focus — so users don't need
- * to read the code to understand an option. */
+/** A small "?" that reveals an explanation on hover/focus. The bubble is
+ * rendered in a PORTAL at document.body (like shadcn/Radix) so it is never
+ * clipped by a parent's overflow — it floats above everything. */
 export function Info({ text }: { text: string }) {
+  const anchorRef = React.useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = React.useState<{ top: number; left: number } | null>(null);
+
+  const show = () => {
+    const r = anchorRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.top, left: r.left + r.width / 2 });
+  };
+  const hide = () => setPos(null);
+
   return (
-    <span className="group relative inline-flex">
+    <>
       <span
+        ref={anchorRef}
         tabIndex={0}
         role="note"
         aria-label={text}
-        className="flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] text-muted-foreground"
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        className="flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center rounded-full border border-border text-[9px] text-muted-foreground"
       >?</span>
-      <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1 hidden w-52 -translate-x-1/2 rounded-md border border-border bg-card p-2 text-[11px] font-normal leading-snug text-foreground shadow-lg group-hover:block group-focus-within:block">
-        {text}
-      </span>
-    </span>
+      {pos &&
+        createPortal(
+          <span
+            role="tooltip"
+            style={{ top: pos.top - 8, left: pos.left, transform: "translate(-50%, -100%)" }}
+            className="pointer-events-none fixed z-[100] w-56 rounded-md border border-border bg-card p-2 text-[11px] font-normal leading-snug text-foreground shadow-xl"
+          >
+            {text}
+          </span>,
+          document.body,
+        )}
+    </>
   );
 }
 

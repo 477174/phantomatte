@@ -41,12 +41,13 @@ describe("PipelineFlow — merged manager + realtime + config", () => {
     expect(screen.getByText("#00b45a")).toBeInTheDocument();
   });
 
-  it("exposes the developer + pre-whiten + recolor prompts read-only", () => {
+  it("exposes ALL app prompts read-only (developer, pre-whiten, translucidness, both recolor templates)", () => {
     render(<PipelineFlow />);
     expect(screen.getByText(/Analyze the image and tell me the predominant color/)).toBeInTheDocument();
     expect(screen.getByText(/Remove the background and let a png checkered/)).toBeInTheDocument();
-    // recolor prompt exposed via its section label
-    expect(screen.getByText("recolor prompt")).toBeInTheDocument();
+    expect(screen.getByText(/be loyal to them translucidness/)).toBeInTheDocument();
+    expect(screen.getByText(/Change the background to \{current_color\} opaque/)).toBeInTheDocument();
+    expect(screen.getByText(/In this design change the color \{predominant_color\}/)).toBeInTheDocument();
   });
 
   // ---- realtime results ----

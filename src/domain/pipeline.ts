@@ -40,7 +40,7 @@ export function decideBranch(
       isDesign: false,
       reason:
         forceBranch === "auto"
-          ? "graphic design on a non-solid background → recolor directly"
+          ? "graphic design on a non-solid background → skip pre-whiten, recolor over 4 backgrounds"
           : "branch forced to A",
     };
   }
@@ -51,7 +51,7 @@ export function decideBranch(
     isDesign: true,
     reason:
       forceBranch === "auto"
-        ? "not a design-on-nonsolid → pre-whiten then recolor"
+        ? "not a design-on-nonsolid → pre-whiten first, then recolor over 4 backgrounds"
         : "branch forced to B",
   };
 }

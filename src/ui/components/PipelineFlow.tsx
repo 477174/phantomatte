@@ -254,12 +254,16 @@ function BranchBlock({ busy }: { busy: boolean }) {
             )}
           </div>
         ) : (
-          <span className="text-center text-[11px] text-muted-foreground">A = recolor directly · B = pre-whiten + triangulate</span>
+          <span className="text-center text-[11px] text-muted-foreground">Both branches recolor over 4 backgrounds + triangulate. Difference: B pre-whitens first; A skips it.</span>
         )}
       </div>
 
-      <Section label="pre-whiten prompt (Branch B)" info="Sent to Gemini to remove the background before recoloring. Read-only.">
+      <Section label="pre-whiten prompt (Branch B only)" info="Sent to Gemini to remove the background before recoloring. Only used on Branch B. Read-only.">
         <ReadOnlyText>{prompts.PRE_WHITEN_PROMPT}</ReadOnlyText>
+      </Section>
+
+      <Section label="translucidness addendum" info="Appended to the pre-whiten prompt UNLESS the subject is an opaque graphic design (i.e. added when there may be see-through parts), to preserve soft transparency.">
+        <ReadOnlyText>{prompts.TRANSLUCIDNESS_PROMPT}</ReadOnlyText>
       </Section>
     </>
   );
@@ -289,10 +293,18 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
           </span>
         ))}
         <span className="ml-auto flex items-center gap-1.5">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">recolor prompt</span>
-          <Info text={`Sent to Gemini per background. Read-only. Template: ${prompts.DESIGN_PROMPT_TEMPLATE.trim()}`} />
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">recolor prompts</span>
+          <Info text="Sent to Gemini per background. Which template is used depends on the branch: design (Branch B) vs non-design (Branch A). Both are read-only." />
           <span className="rounded bg-muted px-1 text-[8px] uppercase tracking-wide text-muted-foreground">read-only</span>
         </span>
+        <div className="flex w-full flex-col gap-1">
+          <ReadOnlyText>
+            <span className="text-primary">design (B):</span> {prompts.DESIGN_PROMPT_TEMPLATE.trim()}
+          </ReadOnlyText>
+          <ReadOnlyText>
+            <span className="text-primary">non-design (A):</span> {prompts.PROMPT_TEMPLATE}
+          </ReadOnlyText>
+        </div>
       </div>
 
       {/* the live preview — the final PNG is the centerpiece */}
