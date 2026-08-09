@@ -118,6 +118,8 @@ function persistImage(name: string, img: RasterImage | null | undefined): void {
 // doing them all at once OOM-crashed the tab on large real images. Run one at a
 // time so peak memory stays ~one image, not eight.
 let decodeChain: Promise<unknown> = Promise.resolve();
+/** hydrate() runs exactly once per page load (guards StrictMode double-invoke). */
+let hydrateStarted = false;
 function loadImage(name: string): Promise<RasterImage | null> {
   const task = decodeChain.then(async () => {
     const blob = await loadSessionImage(name);
@@ -269,11 +271,20 @@ export const useStore = create<AppStore>((set, get) => ({
     return settled && (!!r.classification || !!r.preWhiten || r.variants.length > 0);
   },
   resetRun: () => {
-    // the ONLY path back to idle: clears the persisted session + unlocks levers
+    // the ONLY path back to idle: clears the persisted session + unlocks levers.
+    // Also re-arm hydrate so a subsequent programmatic hydrate() (and tests) can
+    // run again — the StrictMode guard is only meant to dedupe the mount effect.
+    hydrateStarted = false;
     void clearSession();
     set({ run: emptyRun(), locked: false });
   },
   hydrate: async () => {
+    // Re-entrancy guard: React StrictMode (dev) double-invokes the mount effect,
+    // so hydrate() would otherwise run twice concurrently — duplicating image
+    // decodes on the shared decodeChain and firing redundant set() cascades. Run
+    // exactly once per page load.
+    if (hydrateStarted) return;
+    hydrateStarted = true;
     // Phase 1: load the IMAGE-FREE meta and paint immediately. No big buffers are
     // touched here, so the UI is interactive right away.
     // Guard: if the IndexedDB open ever blocks/rejects (e.g. a lingering
