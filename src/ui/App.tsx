@@ -6,11 +6,13 @@ import { KeysDialog } from "./components/KeysDialog.tsx";
 import { About } from "./components/About.tsx";
 import { PipelineFlow } from "./components/PipelineFlow.tsx";
 import { ControlBar } from "./components/ControlBar.tsx";
+import { useRunner } from "@/ui/useRunner.ts";
 import { EventStream } from "./components/EventStream.tsx";
 import { UsagePanel } from "./components/UsagePanel.tsx";
 
 export function App() {
-  const { hasKeys, run, hydrated, hydrate, resetRun } = useStore();
+  const { hasKeys, run, hydrated, hydrate, resetRun, canResume } = useStore();
+  const { resume } = useRunner();
   const [showKeys, setShowKeys] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
 
@@ -35,8 +37,11 @@ export function App() {
 
       {interrupted && hydrated && (
         <div className="flex shrink-0 items-center gap-3 border-b border-yellow-500/40 bg-yellow-500/10 px-4 py-1.5 text-xs text-yellow-600 dark:text-yellow-400">
-          <span>A run was interrupted by a page reload. Its partial results are restored below.</span>
-          <Button size="sm" variant="outline" className="ml-auto" onClick={resetRun}>Reset &amp; start over</Button>
+          <span>A run was interrupted by a page reload. Its partial results are restored below — Resume continues from the last completed stage (no re-billing).</span>
+          <div className="ml-auto flex gap-2">
+            {canResume() && <Button size="sm" onClick={resume}>Resume</Button>}
+            <Button size="sm" variant="outline" onClick={resetRun}>Reset &amp; start over</Button>
+          </div>
         </div>
       )}
 

@@ -97,9 +97,13 @@ interface AppStore {
   setSettings: (fn: (s: PipelineSettings) => PipelineSettings) => void;
   setInputImage: (img: RasterImage | null) => void;
   startRun: () => void;
+  /** re-enter `running` keeping existing artifacts (Resume after interrupt/fail). */
+  resumeRun: () => void;
   applyEvent: (e: PipelineEvent) => void;
   resetRun: () => void;
   hydrate: () => Promise<void>;
+  /** true when the run is settled/interrupted but has partial artifacts to resume from. */
+  canResume: () => boolean;
 }
 
 const isLocked = (p: RunPhase): boolean => p !== "idle";
@@ -164,6 +168,29 @@ export const useStore = create<AppStore>((set, get) => ({
     const run: RunState = { ...emptyRun(), phase: "running", running: true };
     set({ run, locked: true });
     persist(get());
+  },
+  resumeRun: () => {
+    // keep classification / preWhiten / variants / usage / events; clear the
+    // terminal flags and re-enter running. The use case reuses cached artifacts.
+    const prev = get().run;
+    const run: RunState = {
+      ...prev,
+      phase: "running",
+      running: true,
+      cancelled: false,
+      failedStage: null,
+      error: null,
+      result: null,
+      solveFraction: 0,
+      solveStarted: false,
+    };
+    set({ run, locked: true });
+    persist(get());
+  },
+  canResume: () => {
+    const r = get().run;
+    const settled = r.phase === "failed" || r.phase === "cancelled";
+    return settled && (!!r.classification || !!r.preWhiten || r.variants.length > 0);
   },
   resetRun: () => {
     // the ONLY path back to idle: clears the persisted session + unlocks levers

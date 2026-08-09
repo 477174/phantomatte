@@ -87,6 +87,45 @@ test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)"
   await expect(page.getByRole("button", { name: /A ✓/ })).toBeVisible();
 });
 
+test("Resume continues after a failure, reusing completed stages (fewer new calls)", async ({ page }) => {
+  // fail the 3rd gemini call (2nd recolor) on the FIRST pass to force a failure
+  let geminiCalls = 0;
+  let failNext = true;
+  await page.route("**/api.openai.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(classificationResponse()) }),
+  );
+  await page.route("**/generativelanguage.googleapis.com/**", (route) => {
+    geminiCalls++;
+    // calls 1,2 succeed (prewhiten + first recolor); the 2nd recolor then fails
+    // through ALL retries (budget 3) so the pipeline actually fails.
+    if (failNext && geminiCalls >= 3) return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(geminiResponse) });
+  });
+
+  await page.goto("./");
+  await setKeysAndUpload(page);
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+
+  // it fails, and a Resume button appears (partial artifacts exist)
+  await expect(page.getByText(/failed at/i)).toBeVisible({ timeout: 15_000 });
+  const resumeBtn = page.getByRole("button", { name: /Resume \(reuses completed stages\)/i });
+  await expect(resumeBtn).toBeVisible();
+
+  // now let everything succeed; Resume should NOT re-call the classifier or the
+  // already-completed prewhiten + first recolor — only the remaining recolors.
+  failNext = false;
+  const callsBeforeResume = geminiCalls;
+  await resumeBtn.click();
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 15_000 });
+
+  const newCalls = geminiCalls - callsBeforeResume;
+  // full branch-B run = 1 prewhiten + 4 recolors = 5 gemini calls; resume reuses
+  // the prewhiten + the 1 recolor that already succeeded, so it makes < 5 new
+  // calls (only the remaining 3 recolors).
+  expect(newCalls).toBeLessThan(5);
+  expect(newCalls).toBeGreaterThan(0);
+});
+
 test("keys persist across reload", async ({ page }) => {
   await mockProviders(page);
   await page.goto("./");

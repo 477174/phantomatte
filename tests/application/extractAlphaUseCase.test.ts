@@ -95,6 +95,60 @@ describe("ExtractAlphaUseCase", () => {
     expect(events.some((e) => e.type === "ClassificationStarted")).toBe(false);
   });
 
+  it("resume reuses completed AI stages instead of re-billing them", async () => {
+    const s = defaultSettings();
+    // spy editor that throws if any AI call is made
+    const editor: ImageEditorPort = {
+      preWhiten: vi.fn(async () => { throw new Error("preWhiten should NOT be called on resume"); }),
+      recolor: vi.fn(async () => { throw new Error("recolor should NOT be called on resume"); }),
+    };
+    const classifier: ColorClassifierPort = { classify: vi.fn(async (): Promise<ClassificationResult> => { throw new Error("classify should NOT be called on resume"); }) };
+    const bus = new EventBus();
+    const events: PipelineEvent[] = [];
+    bus.on("*", (e) => events.push(e));
+    const uc = new ExtractAlphaUseCase(classifier, editor, new InlineSolver(), s, bus, new FixedClock(), new MemorySink());
+
+    const img = truthRaster();
+    const targets = s.colorTargets;
+    const resume = {
+      classification: clf({ isGraphicDesign: false, isBackgroundASolidColor: true }),
+      preWhiten: { image: img, prompt: "cached-prewhiten" },
+      variants: targets.map((t) => ({ target: t, image: img, prompt: `cached-${t.key}` })),
+    };
+    await uc.execute(img, undefined, resume);
+
+    expect(classifier.classify).not.toHaveBeenCalled();
+    expect(editor.preWhiten).not.toHaveBeenCalled();
+    expect(editor.recolor).not.toHaveBeenCalled();
+    // all 4 recolors + prewhiten re-emitted from cache, and the solve still runs
+    expect(events.filter((e) => e.type === "RecolorCompleted")).toHaveLength(4);
+    expect(events.some((e) => e.type === "PreWhitenCompleted")).toBe(true);
+    expect(events.some((e) => e.type === "CallUsage")).toBe(false); // nothing re-billed
+    expect(events.some((e) => e.type === "PipelineCompleted")).toBe(true);
+  });
+
+  it("resume only re-calls the MISSING recolor targets", async () => {
+    const s = defaultSettings();
+    const base = new DeterministicEditor();
+    const recolorSpy = vi.fn(base.recolor.bind(base));
+    const editor: ImageEditorPort = {
+      preWhiten: base.preWhiten.bind(base),
+      recolor: recolorSpy as ImageEditorPort["recolor"],
+    };
+    const bus = new EventBus();
+    const events: PipelineEvent[] = [];
+    bus.on("*", (e) => events.push(e));
+    const uc = new ExtractAlphaUseCase(new ScriptedClassifier(clf({ isGraphicDesign: false, isBackgroundASolidColor: true })), editor, new InlineSolver(), s, bus, new FixedClock(), new MemorySink());
+
+    const img = truthRaster();
+    // only the first 2 of 4 targets were done before interruption
+    const done = s.colorTargets.slice(0, 2).map((t) => ({ target: t, image: img, prompt: `cached-${t.key}` }));
+    await uc.execute(img, undefined, { classification: clf({ isGraphicDesign: false, isBackgroundASolidColor: true }), preWhiten: { image: img, prompt: "pw" }, variants: done });
+
+    expect(recolorSpy).toHaveBeenCalledTimes(2); // only the 2 remaining
+    expect(events.filter((e) => e.type === "RecolorCompleted")).toHaveLength(4); // all 4 present
+  });
+
   it("disabled previews are not emitted", async () => {
     const s = defaultSettings();
     s.previews = { checker: false, blue: false, fitError: false };

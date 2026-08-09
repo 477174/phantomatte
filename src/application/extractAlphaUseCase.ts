@@ -3,7 +3,7 @@
 // with events, flow-builder overrides, and cancellation.
 
 import { CancelledError } from "@/domain/errors.ts";
-import type { ColorClassification, ExtractionResult, RasterImage, SolveOutput } from "@/domain/models.ts";
+import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage, SolveOutput } from "@/domain/models.ts";
 import { decideBranch } from "@/domain/pipeline.ts";
 import * as compositing from "@/domain/compositing.ts";
 import { costOf } from "@/domain/pricing.ts";
@@ -35,6 +35,18 @@ function rgbToRaster(data: Uint8Array, w: number, h: number): RasterImage {
   return { width: w, height: h, channels: 3, data };
 }
 
+/**
+ * Artifacts recovered from a persisted/interrupted session. When present, each
+ * already-completed AI stage is REUSED (re-emitted) instead of re-called, so
+ * Resume never re-bills OpenAI/Gemini for work that already succeeded. The
+ * cheap local stages (branch decision, solve, previews) always recompute.
+ */
+export interface ResumeState {
+  classification?: ColorClassification & { rawArguments?: unknown; prompt?: string };
+  preWhiten?: { image: RasterImage; prompt: string };
+  variants?: Array<{ target: ColorTarget; image: RasterImage; prompt: string }>;
+}
+
 export class ExtractAlphaUseCase {
   constructor(
     private readonly classifier: ColorClassifierPort,
@@ -46,7 +58,7 @@ export class ExtractAlphaUseCase {
     private readonly sink: ArtifactSinkPort,
   ) {}
 
-  async execute(image: RasterImage, signal?: AbortSignal): Promise<ExtractionResult> {
+  async execute(image: RasterImage, signal?: AbortSignal, resume?: ResumeState): Promise<ExtractionResult> {
     const runId = this.clock.newRunId();
     const check = (stage: Stage) => {
       if (signal?.aborted) {
@@ -57,9 +69,11 @@ export class ExtractAlphaUseCase {
 
     this.bus.emit({ type: "PipelineStarted", runId, imageId: this.clock.nowUtcStamp() });
     try {
-      // 1. classification (or fully-pinned override → skip the call)
+      // 1. classification (reuse from resume → pin → or call)
       check("classification");
-      const clf = await this.resolveClassification(image, runId, signal);
+      const clf = resume?.classification
+        ? this.reuseClassification(resume.classification, runId)
+        : await this.resolveClassification(image, runId, signal);
 
       // 2. branch
       check("branch");
@@ -73,9 +87,13 @@ export class ExtractAlphaUseCase {
         reason: decision.reason,
       });
 
-      // 3. source (branch B pre-whitens)
+      // 3. source (branch B pre-whitens) — reuse a prior pre-whiten if resuming
       let source = image;
       if (decision.source === "prewhiten") {
+        if (resume?.preWhiten) {
+          this.bus.emit({ type: "PreWhitenCompleted", runId, image: resume.preWhiten.image, prompt: resume.preWhiten.prompt });
+          source = resume.preWhiten.image;
+        } else {
         check("prewhiten");
         this.bus.emit({ type: "PreWhitenStarted", runId, prompt: "" });
         const pw = await this.editor.preWhiten(
@@ -95,13 +113,23 @@ export class ExtractAlphaUseCase {
         this.emitUsage(runId, "gemini", pw.model, "pre_whiten", pw.usage);
         this.bus.emit({ type: "PreWhitenCompleted", runId, image: pw.image, prompt: pw.prompt });
         source = pw.image;
+        }
       }
 
       // 4. recolor each target
       const targets = effectiveTargets(this.settings);
       const variants: RasterImage[] = [];
       const keys: string[] = [];
+      const resumeByKey = new Map((resume?.variants ?? []).map((v) => [v.target.key, v] as const));
       for (const target of targets) {
+        const done = resumeByKey.get(target.key);
+        if (done) {
+          // already recolored in a prior session — reuse, don't re-bill
+          variants.push(done.image);
+          keys.push(target.key);
+          this.bus.emit({ type: "RecolorCompleted", runId, target, image: done.image, prompt: done.prompt });
+          continue;
+        }
         check("recolor");
         this.bus.emit({ type: "RecolorStarted", runId, target });
         const rc = await this.editor.recolor(
@@ -179,6 +207,27 @@ export class ExtractAlphaUseCase {
       this.bus.emit({ type: "PipelineFailed", runId, stage, error: (err as Error).message });
       throw err;
     }
+  }
+
+  /** Re-emit a cached classification (from a resumed session) without an API call. */
+  private reuseClassification(
+    cached: ColorClassification & { rawArguments?: unknown; prompt?: string },
+    runId: string,
+  ): ColorClassification {
+    const clf: ColorClassification = {
+      colorName: cached.colorName,
+      isGraphicDesign: cached.isGraphicDesign,
+      isBackgroundASolidColor: cached.isBackgroundASolidColor,
+      hasTranslucidObject: cached.hasTranslucidObject,
+    };
+    this.bus.emit({
+      type: "ClassificationCompleted",
+      runId,
+      classification: clf,
+      rawArguments: cached.rawArguments ?? { resumed: true },
+      prompt: cached.prompt ?? "(resumed from a prior session — OpenAI call skipped)",
+    });
+    return clf;
   }
 
   private async resolveClassification(

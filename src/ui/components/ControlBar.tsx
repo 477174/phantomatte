@@ -7,9 +7,10 @@ import { rasterToUrl } from "@/ui/lib/raster.ts";
 import { Button } from "./primitives.tsx";
 
 export function ControlBar() {
-  const { inputImage, hasKeys, run, resetRun } = useStore();
-  const { run: doRun, cancel } = useRunner();
+  const { inputImage, hasKeys, run, resetRun, canResume } = useStore();
+  const { run: doRun, resume: doResume, cancel } = useRunner();
   const settled = run.phase === "done" || run.phase === "failed" || run.phase === "cancelled";
+  const resumable = canResume();
 
   async function download(kind: "rgba" | "alpha") {
     const img = kind === "rgba" ? run.result?.rgba : run.result?.alpha;
@@ -28,7 +29,12 @@ export function ControlBar() {
           run is frozen — the only action is Reset, which clears the session and
           returns to idle ("Run pipeline again"). */}
       {settled ? (
-        <Button size="sm" onClick={resetRun}>Reset (Run pipeline again)</Button>
+        <>
+          {resumable && (
+            <Button size="sm" onClick={doResume}>Resume (reuses completed stages)</Button>
+          )}
+          <Button size="sm" variant={resumable ? "outline" : "default"} onClick={resetRun}>Reset (Run pipeline again)</Button>
+        </>
       ) : (
         <Button size="sm" disabled={!inputImage || !hasKeys || run.running} onClick={doRun}>
           {run.running ? "Running…" : "Run pipeline"}

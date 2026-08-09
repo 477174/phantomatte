@@ -100,6 +100,32 @@ describe("run lifecycle + session persistence", () => {
     expect(st.locked).toBe(true);
   });
 
+  it("canResume + resumeRun: settled-with-artifacts can resume, keeping artifacts", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    useStore.getState().applyEvent({ type: "ClassificationCompleted", runId: "r", classification: { colorName: "azul", isGraphicDesign: false, isBackgroundASolidColor: true, hasTranslucidObject: false }, rawArguments: {}, prompt: "p" });
+    useStore.getState().applyEvent({ type: "PipelineFailed", runId: "r", stage: "recolor", error: "boom" });
+
+    expect(useStore.getState().run.phase).toBe("failed");
+    expect(useStore.getState().canResume()).toBe(true);
+
+    useStore.getState().resumeRun();
+    const st = useStore.getState();
+    expect(st.run.phase).toBe("running");
+    expect(st.locked).toBe(true);
+    expect(st.run.error).toBeNull();
+    expect(st.run.classification?.colorName).toBe("azul"); // artifact kept
+  });
+
+  it("canResume is false when there are no artifacts yet", () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    useStore.getState().applyEvent({ type: "PipelineFailed", runId: "r", stage: "classification", error: "boom" });
+    expect(useStore.getState().canResume()).toBe(false);
+  });
+
   it("frozen settings: forcing a branch is captured live and survives into the run", () => {
     const s = useStore.getState();
     s.setInputImage(img());
