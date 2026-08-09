@@ -118,6 +118,23 @@ describe("run lifecycle + session persistence", () => {
     expect(st.run.classification?.colorName).toBe("azul"); // artifact kept
   });
 
+  it("high-frequency SolveProgress does NOT hit persistence (no IDB flooding)", async () => {
+    const s = useStore.getState();
+    s.setInputImage(img());
+    s.startRun();
+    await new Promise((r) => setTimeout(r, 20));
+    await clearSession(); // clear the startRun snapshot
+    // fire many progress events like a real solve
+    for (let i = 0; i <= 50; i++) useStore.getState().applyEvent({ type: "SolveProgress", runId: "r", fraction: i / 50 });
+    await new Promise((r) => setTimeout(r, 20));
+    // none of them should have written a session snapshot
+    expect(await loadSession()).toBeNull();
+    // but a milestone still persists
+    useStore.getState().applyEvent({ type: "SolveCompleted", runId: "r", solveOutput: { rgba8: new Uint8Array(4), alpha: new Uint8Array(1), residual: new Float64Array(1), width: 1, height: 1, estimatedBackgrounds: {} } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await loadSession()).not.toBeNull();
+  });
+
   it("canResume is false when there are no artifacts yet", () => {
     const s = useStore.getState();
     s.setInputImage(img());

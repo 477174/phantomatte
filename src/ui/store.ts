@@ -108,6 +108,20 @@ interface AppStore {
 
 const isLocked = (p: RunPhase): boolean => p !== "idle";
 
+/** Events worth a session snapshot (artifact-producing or phase-changing). All
+ * others — SolveProgress, RecolorStarted, PreviewRendered, ProviderRetry — are
+ * skipped so we don't hammer IndexedDB with full-image writes. */
+const PERSIST_EVENTS = new Set<PipelineEvent["type"]>([
+  "ClassificationCompleted",
+  "BranchSelected",
+  "PreWhitenCompleted",
+  "RecolorCompleted",
+  "SolveCompleted",
+  "PipelineCompleted",
+  "PipelineFailed",
+  "PipelineCancelled",
+]);
+
 function loadKeys(): Keys {
   try {
     return { openai: "", gemini: "", ...JSON.parse(localStorage.getItem(KEYS_LS) || "{}") };
@@ -264,10 +278,14 @@ export const useStore = create<AppStore>((set, get) => ({
           run.phase = "cancelled";
           break;
       }
-      // persist every step so a reload restores in-flight progress + artifacts;
-      // settled phases stay locked until the user Resets.
+      // Persist ONLY on milestone events. Persisting on every event (esp. the
+      // high-frequency SolveProgress, which fires many times/second) would
+      // structured-clone the whole run — every image — into IndexedDB hundreds of
+      // times and freeze the app. solveFraction is ephemeral and not restored.
       const next = { run, locked: isLocked(run.phase) };
-      persist({ run, settings: state.settings, inputImage: state.inputImage });
+      if (PERSIST_EVENTS.has(e.type)) {
+        persist({ run, settings: state.settings, inputImage: state.inputImage });
+      }
       return next;
     }),
 }));

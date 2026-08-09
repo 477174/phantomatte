@@ -9,7 +9,10 @@ interface RunRecord {
   runId: string;
   createdAt: number;
   json: Record<string, unknown>;
-  images: Record<string, { width: number; height: number; channels: number; data: number[] }>;
+  // Typed arrays survive IndexedDB structured clone natively — store them as-is.
+  // (Converting to number[] via Array.from cloned millions of elements per image
+  // and blocked the main thread.)
+  images: Record<string, { width: number; height: number; channels: number; data: Uint8Array }>;
 }
 
 const open = openDb;
@@ -18,6 +21,7 @@ const tx = <T>(db: IDBDatabase, mode: IDBTransactionMode, fn: (s: IDBObjectStore
 
 export class IndexedDbSink implements ArtifactSinkPort {
   private record: RunRecord;
+  private evicted = false;
   constructor(runId: string, private readonly cap = 20) {
     this.record = { runId, createdAt: Date.now(), json: {}, images: {} };
   }
@@ -29,7 +33,7 @@ export class IndexedDbSink implements ArtifactSinkPort {
 
   async recordImage(key: string, image: RasterImage): Promise<void> {
     this.record.images[key] = {
-      width: image.width, height: image.height, channels: image.channels, data: Array.from(image.data),
+      width: image.width, height: image.height, channels: image.channels, data: image.data,
     };
     await this.flush();
   }
@@ -37,11 +41,16 @@ export class IndexedDbSink implements ArtifactSinkPort {
   private async flush(): Promise<void> {
     const db = await open();
     await tx(db, "readwrite", (s) => s.put(this.record));
-    // eviction: keep newest `cap`
-    const all = await tx<RunRecord[]>(db, "readonly", (s) => s.getAll() as IDBRequest<RunRecord[]>);
-    if (all.length > this.cap) {
-      const toDrop = all.sort((a, b) => a.createdAt - b.createdAt).slice(0, all.length - this.cap);
-      for (const r of toDrop) await tx(db, "readwrite", (s) => s.delete(r.runId));
+    // Eviction runs ONCE per run (run count only grows by 1 per run), not on
+    // every artifact write — doing getAll() ~15x/run deserialized every stored
+    // run's image arrays and froze the app. Read metadata only, drop oldest.
+    if (!this.evicted) {
+      this.evicted = true;
+      const all = await tx<RunRecord[]>(db, "readonly", (s) => s.getAll() as IDBRequest<RunRecord[]>);
+      if (all.length > this.cap) {
+        const drop = all.sort((a, b) => a.createdAt - b.createdAt).slice(0, all.length - this.cap);
+        for (const r of drop) await tx(db, "readwrite", (s) => s.delete(r.runId));
+      }
     }
     db.close();
   }
