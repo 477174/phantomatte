@@ -12,8 +12,19 @@ export const DB_VERSION = 3;
 export const RUNS_STORE = "runs";
 export const SESSION_STORE = "session";
 
+// A SINGLE shared connection, cached. Two hard-won rules encoded here:
+//  1. `onversionchange` -> close(): if ANOTHER tab/page (e.g. the freshly
+//     reloaded page) needs a version upgrade, THIS connection must close so the
+//     upgrade isn't blocked. Without it, a reload mid-run hangs forever on the
+//     blocked upgrade and the app is stuck loading (the reported "I/O stuck").
+//  2. `onblocked` on open(): if we are the upgrader and a stale connection is
+//     still open, don't wait silently — reject so the caller can recover instead
+//     of hanging.
+let cached: Promise<IDBDatabase> | null = null;
+
 export function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cached) return cached;
+  cached = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -22,9 +33,18 @@ export function openDb(): Promise<IDBDatabase> {
       db.createObjectStore(RUNS_STORE);
       if (!db.objectStoreNames.contains(SESSION_STORE)) db.createObjectStore(SESSION_STORE);
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      // yield to a newer version needed elsewhere so we never block its upgrade
+      db.onversionchange = () => { db.close(); cached = null; };
+      // if the connection is force-closed (e.g. by the browser), drop the cache
+      db.onclose = () => { cached = null; };
+      resolve(db);
+    };
+    req.onerror = () => { cached = null; reject(req.error); };
+    req.onblocked = () => { cached = null; reject(new Error("IndexedDB open blocked by an older connection")); };
   });
+  return cached;
 }
 
 export function txStore<T>(

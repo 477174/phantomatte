@@ -275,9 +275,15 @@ export const useStore = create<AppStore>((set, get) => ({
   },
   hydrate: async () => {
     // Phase 1: load the IMAGE-FREE meta and paint immediately. No big buffers are
-    // touched here, so the UI is interactive right away — this is what used to
-    // freeze when the whole run (with images) was cloned synchronously.
-    const meta = await loadSessionMeta<SessionMeta>();
+    // touched here, so the UI is interactive right away.
+    // Guard: if the IndexedDB open ever blocks/rejects (e.g. a lingering
+    // connection from another tab during a version upgrade), NEVER leave the app
+    // stuck on "loading" — race the meta load against a short timeout and always
+    // mark hydrated so the UI renders (empty session at worst).
+    const meta = await Promise.race([
+      loadSessionMeta<SessionMeta>().catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+    ]);
     if (!meta || !meta.run || meta.run.phase === "idle") {
       set({ hydrated: true });
       return;

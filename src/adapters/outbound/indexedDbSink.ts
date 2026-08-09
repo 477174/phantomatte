@@ -35,28 +35,20 @@ export class IndexedDbSink implements ArtifactSinkPort {
 
   async recordJson(key: string, payload: unknown): Promise<void> {
     const db = await openDb();
-    try {
-      await tx(db, "readwrite", (s) => s.put({ kind: "json", payload } as JsonRow, artKey(this.runId, key)));
-      if (!this.index.json.includes(key)) this.index.json.push(key);
-      await tx(db, "readwrite", (s) => s.put(this.index, idxKey(this.runId)));
-      await this.evictOnce(db);
-    } finally {
-      db.close();
-    }
+    await tx(db, "readwrite", (s) => s.put({ kind: "json", payload } as JsonRow, artKey(this.runId, key)));
+    if (!this.index.json.includes(key)) this.index.json.push(key);
+    await tx(db, "readwrite", (s) => s.put(this.index, idxKey(this.runId)));
+    await this.evictOnce(db); // shared connection — never close()
   }
 
   async recordImage(key: string, image: RasterImage): Promise<void> {
     // Write ONLY this image as its own row; never re-serialize prior artifacts.
     const row: ImageRow = { kind: "image", width: image.width, height: image.height, channels: image.channels, data: image.data };
     const db = await openDb();
-    try {
-      await tx(db, "readwrite", (s) => s.put(row, artKey(this.runId, key)));
-      if (!this.index.images.includes(key)) this.index.images.push(key);
-      await tx(db, "readwrite", (s) => s.put(this.index, idxKey(this.runId)));
-      await this.evictOnce(db);
-    } finally {
-      db.close();
-    }
+    await tx(db, "readwrite", (s) => s.put(row, artKey(this.runId, key)));
+    if (!this.index.images.includes(key)) this.index.images.push(key);
+    await tx(db, "readwrite", (s) => s.put(this.index, idxKey(this.runId)));
+    await this.evictOnce(db); // shared connection — never close()
   }
 
   /** Once per run: drop the oldest runs beyond `cap`. Reads only index rows
@@ -82,15 +74,11 @@ export class IndexedDbSink implements ArtifactSinkPort {
 
 export async function listRuns(): Promise<Array<{ runId: string; createdAt: number }>> {
   const db = await openDb();
-  try {
-    const keys = (await tx<IDBValidKey[]>(db, "readonly", (s) => s.getAllKeys() as IDBRequest<IDBValidKey[]>)).map(String);
-    const out: Array<{ runId: string; createdAt: number }> = [];
-    for (const k of keys.filter((x) => x.startsWith("idx::"))) {
-      const r = await tx<IndexRow | undefined>(db, "readonly", (s) => s.get(k) as IDBRequest<IndexRow | undefined>);
-      if (r) out.push({ runId: r.runId, createdAt: r.createdAt });
-    }
-    return out.sort((a, b) => b.createdAt - a.createdAt);
-  } finally {
-    db.close();
+  const keys = (await tx<IDBValidKey[]>(db, "readonly", (s) => s.getAllKeys() as IDBRequest<IDBValidKey[]>)).map(String);
+  const out: Array<{ runId: string; createdAt: number }> = [];
+  for (const k of keys.filter((x) => x.startsWith("idx::"))) {
+    const r = await tx<IndexRow | undefined>(db, "readonly", (s) => s.get(k) as IDBRequest<IndexRow | undefined>);
+    if (r) out.push({ runId: r.runId, createdAt: r.createdAt });
   }
+  return out.sort((a, b) => b.createdAt - a.createdAt);
 }

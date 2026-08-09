@@ -27,7 +27,8 @@ async function runLoop(key: string): Promise<void> {
       } else {
         await txStore(db, SESSION_STORE, "readwrite", (s) => s.put(task, key));
       }
-      db.close();
+      // NOTE: never db.close() — the connection is shared/cached and closing it
+      // would break the next transaction (and orphan the versionchange handler).
     } catch {
       // best-effort: a failed persist must never break the live run
     }
@@ -47,7 +48,6 @@ async function read<T>(key: string): Promise<T | null> {
   try {
     const db = await openDb();
     const v = await txStore<T | undefined>(db, SESSION_STORE, "readonly", (s) => s.get(key) as IDBRequest<T | undefined>);
-    db.close();
     return v ?? null;
   } catch {
     return null;
