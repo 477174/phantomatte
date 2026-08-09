@@ -112,14 +112,24 @@ function persistImage(name: string, img: RasterImage | null | undefined): void {
   void codec.encode(img).then((blob) => saveSessionImage(name, blob)).catch(() => {});
 }
 
-async function loadImage(name: string): Promise<RasterImage | null> {
-  const blob = await loadSessionImage(name);
-  if (!blob) return null;
-  try {
-    return await codec.decode(new Uint8Array(await blob.arrayBuffer()));
-  } catch {
-    return null;
-  }
+// Sequential decode queue. Decoding N full-resolution images CONCURRENTLY on
+// reload (input + pre-whiten + 4 variants + result rgba/alpha = up to 8) each
+// allocates a big transient buffer (createImageBitmap + canvas + getImageData);
+// doing them all at once OOM-crashed the tab on large real images. Run one at a
+// time so peak memory stays ~one image, not eight.
+let decodeChain: Promise<unknown> = Promise.resolve();
+function loadImage(name: string): Promise<RasterImage | null> {
+  const task = decodeChain.then(async () => {
+    const blob = await loadSessionImage(name);
+    if (!blob) return null;
+    try {
+      return await codec.decode(new Uint8Array(await blob.arrayBuffer()));
+    } catch {
+      return null;
+    }
+  });
+  decodeChain = task.catch(() => {});
+  return task;
 }
 
 interface AppStore {
