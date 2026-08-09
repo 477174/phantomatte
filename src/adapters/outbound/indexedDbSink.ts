@@ -62,3 +62,4 @@ export async function listRuns(): Promise<Array<{ runId: string; createdAt: numb
   db.close();
   return all.map((r) => ({ runId: r.runId, createdAt: r.createdAt })).sort((a, b) => b.createdAt - a.createdAt);
 }
+

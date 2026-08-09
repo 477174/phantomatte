@@ -8,7 +8,14 @@ import { defaultSettings, type PipelineSettings } from "@/application/settings.t
 import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage } from "@/domain/models.ts";
 import type { Branch } from "@/domain/pipeline.ts";
 import type { CallUsage } from "@/domain/pricing.ts";
-import { saveSession, loadSession, clearSession } from "@/adapters/outbound/sessionStore.ts";
+import {
+  saveSessionMeta,
+  loadSessionMeta,
+  saveSessionImage,
+  loadSessionImage,
+  clearSession,
+} from "@/adapters/outbound/sessionStore.ts";
+import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
@@ -74,12 +81,45 @@ const emptyRun = (): RunState => ({
   solveStarted: false,
 });
 
-/** Everything needed to restore a session verbatim after a page reload. */
-interface SessionSnapshot {
-  run: RunState;
-  /** the levers FROZEN at run start (what the pipeline is actually using) */
+/** Persisted session, IMAGE-FREE. Images are stored separately as PNG Blobs
+ * (keyed by the names below) and lazily re-attached on reload, so neither the
+ * frequent milestone writes nor the reload read ever clone big buffers on the
+ * main thread. */
+interface SessionMeta {
+  run: Omit<RunState, "preWhiten" | "variants" | "result"> & {
+    // image buffers stripped; keep the non-image metadata so the UI can render
+    preWhiten: { prompt: string } | null;
+    variants: Array<{ target: ColorTarget; prompt: string }>;
+    hasResult: boolean;
+  };
   frozenSettings: PipelineSettings;
-  inputImage: RasterImage | null;
+  hasInput: boolean;
+}
+
+// stable image keys within a session
+const IMG_INPUT = "input";
+const IMG_PREWHITEN = "prewhiten";
+const IMG_RESULT_RGBA = "result.rgba";
+const IMG_RESULT_ALPHA = "result.alpha";
+const imgVariant = (key: string) => `variant.${key}`;
+
+const codec = new CanvasCodec();
+
+/** Fire-and-forget encode an image to a PNG Blob and persist it (off the hot
+ * path; encode is async and yields to the event loop). */
+function persistImage(name: string, img: RasterImage | null | undefined): void {
+  if (!img) return;
+  void codec.encode(img).then((blob) => saveSessionImage(name, blob)).catch(() => {});
+}
+
+async function loadImage(name: string): Promise<RasterImage | null> {
+  const blob = await loadSessionImage(name);
+  if (!blob) return null;
+  try {
+    return await codec.decode(new Uint8Array(await blob.arrayBuffer()));
+  } catch {
+    return null;
+  }
 }
 
 interface AppStore {
@@ -107,6 +147,10 @@ interface AppStore {
 }
 
 const isLocked = (p: RunPhase): boolean => p !== "idle";
+
+// tiny 1x1 stand-in used for a hydrated variant until its real image decodes
+const PLACEHOLDER_IMG: RasterImage = { width: 1, height: 1, channels: 4, data: new Uint8Array([0, 0, 0, 0]) };
+const DEFAULT_CLF: ColorClassification = { colorName: "", isGraphicDesign: false, isBackgroundASolidColor: false, hasTranslucidObject: false };
 
 /** Events worth a session snapshot (artifact-producing or phase-changing). All
  * others — SolveProgress, RecolorStarted, PreviewRendered, ProviderRetry — are
@@ -138,18 +182,25 @@ function loadSettings(): PipelineSettings {
   }
 }
 
-/** Persist the current session (fire-and-forget; never blocks the run). */
+/** Persist the IMAGE-FREE run meta (tiny, safe on the hot path). Never clones
+ * image buffers — images are saved separately via persistImage(). */
 function persist(state: Pick<AppStore, "run" | "settings" | "inputImage">): void {
   if (state.run.phase === "idle") {
     void clearSession();
     return;
   }
-  const snapshot: SessionSnapshot = {
-    run: state.run,
+  const { preWhiten, variants, result, ...rest } = state.run;
+  const meta: SessionMeta = {
+    run: {
+      ...rest,
+      preWhiten: preWhiten ? { prompt: preWhiten.prompt } : null,
+      variants: variants.map((v) => ({ target: v.target, prompt: v.prompt })),
+      hasResult: !!result,
+    },
     frozenSettings: state.settings,
-    inputImage: state.inputImage,
+    hasInput: !!state.inputImage,
   };
-  void saveSession(snapshot);
+  void saveSessionMeta(meta);
 }
 
 export const useStore = create<AppStore>((set, get) => ({
@@ -181,6 +232,7 @@ export const useStore = create<AppStore>((set, get) => ({
   startRun: () => {
     const run: RunState = { ...emptyRun(), phase: "running", running: true };
     set({ run, locked: true });
+    persistImage(IMG_INPUT, get().inputImage); // persist the input ONCE per run
     persist(get());
   },
   resumeRun: () => {
@@ -212,17 +264,49 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ run: emptyRun(), locked: false });
   },
   hydrate: async () => {
-    const snap = await loadSession<SessionSnapshot>();
-    if (snap && snap.run && snap.run.phase !== "idle") {
-      // a run was in flight or settled when the page unloaded. If it was still
-      // "running" it can't resume (the in-memory pipeline is gone) — mark it
-      // interrupted so the UI offers a view + Reset, keeping all artifacts.
-      const run = snap.run.phase === "running"
-        ? { ...snap.run, phase: "failed" as RunPhase, running: false, error: snap.run.error ?? "interrupted by page reload", failedStage: snap.run.failedStage ?? ("solve" as Stage) }
-        : snap.run;
-      set({ run, settings: snap.frozenSettings, inputImage: snap.inputImage, locked: isLocked(run.phase), hydrated: true });
-    } else {
+    // Phase 1: load the IMAGE-FREE meta and paint immediately. No big buffers are
+    // touched here, so the UI is interactive right away — this is what used to
+    // freeze when the whole run (with images) was cloned synchronously.
+    const meta = await loadSessionMeta<SessionMeta>();
+    if (!meta || !meta.run || meta.run.phase === "idle") {
       set({ hydrated: true });
+      return;
+    }
+    const m = meta.run;
+    const interrupted = m.phase === "running";
+    const run: RunState = {
+      ...m,
+      // images are null for now; filled in async below
+      preWhiten: null,
+      variants: m.variants.map((v) => ({ target: v.target, prompt: v.prompt, image: PLACEHOLDER_IMG })),
+      result: null,
+      phase: interrupted ? "failed" : m.phase,
+      running: false,
+      error: interrupted ? m.error ?? "interrupted by page reload" : m.error,
+      failedStage: interrupted ? m.failedStage ?? ("solve" as Stage) : m.failedStage,
+    };
+    set({ run, settings: meta.frozenSettings, inputImage: null, locked: isLocked(run.phase), hydrated: true });
+
+    // Phase 2: lazily decode + re-attach images WITHOUT blocking. Each arrives
+    // independently; the store updates as they land.
+    void loadImage(IMG_INPUT).then((img) => { if (img) set({ inputImage: img }); });
+    if (m.preWhiten) {
+      void loadImage(IMG_PREWHITEN).then((img) => {
+        if (img) set((s) => ({ run: { ...s.run, preWhiten: { image: img, prompt: m.preWhiten!.prompt } } }));
+      });
+    }
+    for (const v of m.variants) {
+      void loadImage(imgVariant(v.target.key)).then((img) => {
+        if (!img) return;
+        set((s) => ({ run: { ...s.run, variants: s.run.variants.map((x) => x.target.key === v.target.key ? { ...x, image: img } : x) } }));
+      });
+    }
+    if (m.hasResult) {
+      void Promise.all([loadImage(IMG_RESULT_RGBA), loadImage(IMG_RESULT_ALPHA)]).then(([rgba, alpha]) => {
+        if (rgba && alpha) {
+          set((s) => ({ run: { ...s.run, result: { rgba, alpha, estimatedBackgrounds: s.run.estimatedBackgrounds ?? {}, classification: s.run.classification ?? DEFAULT_CLF, checkerPreview: null, bluePreview: null, fitErrorMap: null } } }));
+        }
+      });
     }
   },
 
@@ -251,9 +335,11 @@ export const useStore = create<AppStore>((set, get) => ({
           break;
         case "PreWhitenCompleted":
           run.preWhiten = { image: e.image, prompt: e.prompt };
+          persistImage(IMG_PREWHITEN, e.image);
           break;
         case "RecolorCompleted":
           run.variants = [...run.variants, { target: e.target, image: e.image, prompt: e.prompt }];
+          persistImage(imgVariant(e.target.key), e.image);
           break;
         case "SolveProgress":
           run.solveFraction = e.fraction;
@@ -265,6 +351,8 @@ export const useStore = create<AppStore>((set, get) => ({
           run.result = e.result;
           run.running = false;
           run.phase = "done";
+          persistImage(IMG_RESULT_RGBA, e.result.rgba);
+          persistImage(IMG_RESULT_ALPHA, e.result.alpha);
           break;
         case "PipelineFailed":
           run.failedStage = e.stage;

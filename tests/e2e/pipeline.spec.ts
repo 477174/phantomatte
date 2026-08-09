@@ -133,3 +133,47 @@ test("keys persist across reload", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("button", { name: /keys ✓/i })).toBeVisible();
 });
+
+test("reload mid-run restores the session WITHOUT freezing the main thread", async ({ page }) => {
+  // slow the gemini calls so we can reload while the run is in flight
+  await page.route("**/api.openai.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(classificationResponse()) }),
+  );
+  await page.route("**/generativelanguage.googleapis.com/**", async (route) => {
+    await new Promise((r) => setTimeout(r, 400));
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(geminiResponse) });
+  });
+
+  await page.goto("./");
+  await setKeysAndUpload(page);
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  // let it get past classification + at least one recolor, then reload mid-run
+  await expect(page.getByText("from model").first()).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(600);
+  await page.reload();
+
+  // After reload: install a main-thread heartbeat BEFORE the app hydrates images,
+  // then confirm the worst blocking gap stays small (no synchronous big-buffer
+  // clone freeze). A 100ms interval naturally jitters; a freeze would be >1000ms.
+  await page.addInitScript(() => {
+    (window as unknown as { __maxGap: number }).__maxGap = 0;
+    let last = performance.now();
+    setInterval(() => {
+      const now = performance.now();
+      const gap = now - last;
+      const w = window as unknown as { __maxGap: number };
+      if (gap > w.__maxGap) w.__maxGap = gap;
+      last = now;
+    }, 50);
+  });
+  await page.goto("./");
+
+  // the interrupted run is restored (locked, offering reset/resume) and the page
+  // is interactive — the keys button responds immediately.
+  await expect(page.getByRole("button", { name: /keys ✓/i })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /Reset \(Run pipeline again\)/i })).toBeVisible({ timeout: 10_000 });
+
+  await page.waitForTimeout(1000);
+  const maxGap = await page.evaluate(() => (window as unknown as { __maxGap: number }).__maxGap);
+  expect(maxGap).toBeLessThan(800); // no multi-second freeze on hydrate
+});
