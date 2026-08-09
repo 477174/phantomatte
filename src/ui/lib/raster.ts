@@ -29,3 +29,25 @@ export async function rasterToUrl(img: RasterImage): Promise<string> {
     canvas.toBlob((b) => resolve(b ? URL.createObjectURL(b) : ""), "image/png"),
   );
 }
+
+function triggerDownload(url: string, filename: string): void {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+}
+
+/** Download a RasterImage as a PNG. */
+export async function downloadRaster(img: RasterImage, filename: string): Promise<void> {
+  const url = await rasterToUrl(img);
+  triggerDownload(url, filename);
+  URL.revokeObjectURL(url);
+}
+
+/** Download any JSON-serializable value. */
+export function downloadJson(value: unknown, filename: string): void {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  triggerDownload(url, filename);
+  URL.revokeObjectURL(url);
+}

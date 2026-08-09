@@ -14,8 +14,8 @@ export function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2">
-        <img src={`${import.meta.env.BASE_URL}phantomatte_logo.webp`} alt="Phantomatte" className="h-8 w-auto" />
+      <header className="flex shrink-0 items-center gap-4 border-b border-border px-5 py-3">
+        <img src={`${import.meta.env.BASE_URL}phantomatte_logo.webp`} alt="Phantomatte" className="h-12 w-auto" />
         <span className="hidden text-xs text-muted-foreground sm:inline">
           AI alpha-matte research · frontend-only · BYOK
         </span>

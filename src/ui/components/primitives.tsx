@@ -99,6 +99,39 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn("text-xs font-medium text-muted-foreground", className)} {...props} />;
 }
 
+/** A small "?" that reveals an explanation on hover/focus — so users don't need
+ * to read the code to understand an option. */
+export function Info({ text }: { text: string }) {
+  return (
+    <span className="group relative inline-flex">
+      <span
+        tabIndex={0}
+        role="note"
+        aria-label={text}
+        className="flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] text-muted-foreground"
+      >?</span>
+      <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1 hidden w-52 -translate-x-1/2 rounded-md border border-border bg-card p-2 text-[11px] font-normal leading-snug text-foreground shadow-lg group-hover:block group-focus-within:block">
+        {text}
+      </span>
+    </span>
+  );
+}
+
+/** A labelled row: text + optional explainer + optional editable/read-only tag. */
+export function FieldLabel({ label, info, editable }: { label: string; info?: string; editable?: boolean }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      {info && <Info text={info} />}
+      {editable !== undefined && (
+        <span className={cn("rounded px-1 text-[8px] uppercase tracking-wide", editable ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground")}>
+          {editable ? "editable" : "read-only"}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function Dialog({ open, onClose, title, children, className }: { open: boolean; onClose: () => void; title?: string; children: React.ReactNode; className?: string }) {
   if (!open) return null;
   return (
