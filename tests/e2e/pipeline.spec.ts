@@ -69,11 +69,10 @@ test("full Branch B flow renders a matte + inspector internals", async ({ page }
   // final matte canvas appears inside the pipeline's center block
   await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("final αPNG")).toBeVisible();
-  // open the inspector dialog for the internals
-  await page.getByRole("button", { name: /inspector/i }).click();
-  await expect(page.getByText("PipelineCompleted")).toBeVisible();
-  await expect(page.getByText(/estimated backgrounds/i)).toBeVisible();
-  await expect(page.getByText("Recolor variants (4/4)")).toBeVisible();
+  // internals are inline in the pipeline + the event stream (no modals)
+  await expect(page.getByText("Completed", { exact: false }).first()).toBeVisible();
+  // classification result rendered inline in the classify block
+  await expect(page.getByText(/design .* solid .* translucid/i)).toBeVisible();
 });
 
 test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)", async ({ page }) => {
@@ -82,8 +81,8 @@ test("Branch A (design+non-solid) skips pre-whiten (no extra gemini call class)"
   await setKeysAndUpload(page);
   await page.getByRole("button", { name: /run pipeline/i }).click();
   await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
-  // branch A shown large in the Branch block
-  await expect(page.getByText("A", { exact: true })).toBeVisible();
+  // branch A shown large in the Branch block (4xl result display, not the button)
+  await expect(page.locator("div.text-4xl", { hasText: "A" })).toBeVisible();
 });
 
 test("keys persist across reload", async ({ page }) => {

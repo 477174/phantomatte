@@ -2,17 +2,14 @@ import { useState } from "react";
 import { useStore } from "@/ui/store.ts";
 import { Button, Dialog } from "./components/primitives.tsx";
 import { KeysDialog } from "./components/KeysDialog.tsx";
-import { FlowBuilder } from "./components/FlowBuilder.tsx";
-import { Inspector } from "./components/Inspector.tsx";
 import { About } from "./components/About.tsx";
 import { PipelineFlow } from "./components/PipelineFlow.tsx";
 import { ControlBar } from "./components/ControlBar.tsx";
+import { EventStream } from "./components/EventStream.tsx";
 
 export function App() {
   const { hasKeys } = useStore();
   const [showKeys, setShowKeys] = useState(false);
-  const [showFlow, setShowFlow] = useState(false);
-  const [showInspector, setShowInspector] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
 
   return (
@@ -28,18 +25,13 @@ export function App() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-hidden p-3">
+      <main className="min-h-0 flex-1 overflow-hidden p-2">
         <PipelineFlow />
       </main>
 
-      <ControlBar onOpenFlow={() => setShowFlow(true)} onOpenInspector={() => setShowInspector(true)} />
+      <EventStream />
+      <ControlBar />
 
-      <Dialog open={showFlow} onClose={() => setShowFlow(false)} title="Flow builder">
-        <FlowBuilder />
-      </Dialog>
-      <Dialog open={showInspector} onClose={() => setShowInspector(false)} title="Inspector" className="max-w-xl">
-        <Inspector />
-      </Dialog>
       <Dialog open={showAbout} onClose={() => setShowAbout(false)} title="About Phantomatte" className="max-w-2xl">
         <About />
       </Dialog>

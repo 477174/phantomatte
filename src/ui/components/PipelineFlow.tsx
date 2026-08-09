@@ -1,174 +1,338 @@
-// Horizontal pipeline: connected blocks with arrows. Results render INSIDE the
-// blocks. The center stage overlaps the recolor variants (opacity split by
-// count) and resolves to the final matte over a checker at the end.
+// The pipeline IS the manager + the realtime results + the event stream — all
+// merged into one horizontal surface. No modals. Each block holds its own
+// config controls AND its live output.
 
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/ui/store.ts";
 import { rgbToHex } from "@/domain/color.ts";
+import * as prompts from "@/domain/prompts.ts";
+import { DEFAULT_COLOR_TARGETS } from "@/application/settings.ts";
+import type { ColorClassification } from "@/domain/models.ts";
+import type { ForceBranch } from "@/domain/pipeline.ts";
+import { decodeFile } from "@/ui/useRunner.ts";
 import { RasterCanvas } from "./RasterCanvas.tsx";
-import { Badge } from "./primitives.tsx";
-import type { RasterImage } from "@/domain/models.ts";
+import { Badge, Button, Switch, Textarea } from "./primitives.tsx";
 
 function Arrow({ active }: { active: boolean }) {
   return (
     <div className="flex shrink-0 items-center px-1" aria-hidden>
-      <svg width="34" height="16" viewBox="0 0 34 16" className={active ? "text-primary" : "text-border"}>
-        <line x1="0" y1="8" x2="26" y2="8" stroke="currentColor" strokeWidth="2" />
-        <path d="M26 3 L33 8 L26 13 Z" fill="currentColor" />
+      <svg width="30" height="16" viewBox="0 0 30 16" className={active ? "text-primary" : "text-border"}>
+        <line x1="0" y1="8" x2="22" y2="8" stroke="currentColor" strokeWidth="2" />
+        <path d="M22 3 L29 8 L22 13 Z" fill="currentColor" />
       </svg>
     </div>
   );
 }
 
-function Block({ title, state, children, wide }: { title: string; state: "idle" | "active" | "done"; children: ReactNode; wide?: boolean }) {
-  const ring =
-    state === "active" ? "border-primary shadow-[0_0_0_1px_hsl(var(--primary))]" : state === "done" ? "border-primary/40" : "border-border";
+function Block({ title, num, state, children, wide }: { title: string; num: number; state: "idle" | "active" | "done"; children: ReactNode; wide?: boolean }) {
+  const ring = state === "active" ? "border-primary" : state === "done" ? "border-primary/40" : "border-border";
   return (
-    <div className={`flex ${wide ? "flex-[1.6]" : "flex-1"} min-w-0 flex-col rounded-lg border ${ring} bg-card`}>
-      <div className="flex items-center justify-between border-b border-border px-3 py-2">
+    <div className={`flex ${wide ? "flex-[1.7]" : "flex-1"} min-w-0 flex-col rounded-lg border ${ring} bg-card`}>
+      <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] text-muted-foreground">{num}</span>
         <span className="text-xs font-semibold tracking-tight">{title}</span>
-        {state === "active" && <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />}
-        {state === "done" && <span className="text-[10px] text-primary">✓</span>}
+        {state === "active" && <span className="ml-auto h-2 w-2 animate-pulse rounded-full bg-primary" />}
+        {state === "done" && <span className="ml-auto text-[10px] text-primary">✓</span>}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-3">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2.5">{children}</div>
     </div>
   );
 }
 
-function Thumb({ image, label }: { image: RasterImage; label?: string }) {
+function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-1">
-      <RasterCanvas image={image} className="max-h-16 max-w-full rounded border border-border object-contain" />
-      {label && <span className="font-mono text-[10px] text-muted-foreground">{label}</span>}
+    <div className="flex flex-col gap-1.5 rounded-md bg-muted/30 p-2">
+      <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+      {children}
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
 
 export function PipelineFlow() {
   const { inputImage, run, settings } = useStore();
   const targetCount = (settings.overrides.colorTargets ?? settings.colorTargets).length;
 
-  const s = {
+  const st = {
     input: inputImage ? "done" : "idle",
     classify: run.classification ? "done" : run.running && !run.classification ? "active" : "idle",
-    branch: run.branch ? "done" : "idle",
-    recolor: run.result ? "done" : run.variants.length > 0 ? "active" : "idle",
-    solve: run.result ? "done" : run.variants.length === targetCount && run.running ? "active" : "idle",
+    branch: run.branch ? "done" : run.running && run.classification && !run.branch ? "active" : "idle",
+    center: run.result ? "done" : run.variants.length > 0 || (run.running && run.branch) ? "active" : "idle",
   } as const;
 
   return (
     <div className="flex h-full w-full items-stretch">
-      {/* INPUT */}
-      <Block title="Input" state={s.input as never}>
-        {inputImage ? (
-          <>
-            <RasterCanvas image={inputImage} className="max-h-24 max-w-full rounded border border-border object-contain" />
-            <span className="font-mono text-[10px] text-muted-foreground">{inputImage.width}×{inputImage.height}</span>
-          </>
-        ) : (
-          <span className="text-center text-[11px] text-muted-foreground">choose an image →</span>
-        )}
+      <Block title="Input" num={1} state={st.input as never}>
+        <InputControls />
       </Block>
 
-      <Arrow active={s.classify !== "idle"} />
+      <Arrow active={st.classify !== "idle"} />
 
-      {/* CLASSIFY */}
-      <Block title="Classify" state={s.classify as never}>
-        {run.classification ? (
-          <div className="flex flex-col items-center gap-1 text-center">
-            <Badge className="border-primary/40 text-primary">{run.classification.colorName}</Badge>
-            <div className="font-mono text-[10px] text-muted-foreground">
-              <div>design: {String(run.classification.isGraphicDesign)}</div>
-              <div>solid bg: {String(run.classification.isBackgroundASolidColor)}</div>
-              <div>translucid: {String(run.classification.hasTranslucidObject)}</div>
-            </div>
-          </div>
-        ) : (
-          <span className="text-[11px] text-muted-foreground">OpenAI</span>
-        )}
+      <Block title="Classify" num={2} state={st.classify as never}>
+        <ClassifyBlock />
       </Block>
 
-      <Arrow active={s.branch !== "idle"} />
+      <Arrow active={st.branch !== "idle"} />
 
-      {/* BRANCH */}
-      <Block title="Branch" state={s.branch as never}>
-        {run.branch ? (
-          <div className="flex flex-col items-center gap-1 text-center">
-            <div className="text-3xl font-bold text-primary">{run.branch}</div>
-            <span className="text-[10px] text-muted-foreground">{run.branchReason}</span>
-            {run.preWhiten && <Thumb image={run.preWhiten.image} label="pre-whitened" />}
-          </div>
-        ) : (
-          <span className="text-[11px] text-muted-foreground">A or B</span>
-        )}
+      <Block title="Branch" num={3} state={st.branch as never}>
+        <BranchBlock />
       </Block>
 
-      <Arrow active={s.recolor !== "idle"} />
+      <Arrow active={st.center !== "idle"} />
 
-      {/* RECOLOR + SOLVE — the visual centerpiece */}
-      <Block title="Recolor → Matte" state={s.recolor as never} wide>
-        <CenterStage />
+      <Block title="Recolor → Matte" num={4} state={st.center as never} wide>
+        <CenterBlock targetCount={targetCount} />
       </Block>
     </div>
   );
 }
 
-/** Overlapped recolor variants (opacity = 1/count) resolving to the final matte
- * over a checker, with the variant grid beneath. */
-function CenterStage() {
-  const { run } = useStore();
+// ---- 1 · Input --------------------------------------------------------------
+
+function InputControls() {
+  const { inputImage, setInputImage } = useStore();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [err, setErr] = useState("");
+  return (
+    <>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        aria-label="image file input"
+        className="sr-only absolute h-px w-px overflow-hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          setErr("");
+          try { setInputImage(await decodeFile(f)); } catch (ex) { setErr((ex as Error).message); }
+        }}
+      />
+      <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
+        {inputImage ? "Replace image" : "Choose image"}
+      </Button>
+      {err && <span className="text-[10px] text-destructive">decode: {err}</span>}
+      <div className="checker flex flex-1 items-center justify-center rounded-md border border-border">
+        {inputImage ? (
+          <RasterCanvas image={inputImage} className="max-h-full max-w-full object-contain" />
+        ) : (
+          <span className="p-4 text-center text-[11px] text-muted-foreground">drop or choose an image</span>
+        )}
+      </div>
+      {inputImage && <span className="text-center font-mono text-[10px] text-muted-foreground">{inputImage.width}×{inputImage.height}</span>}
+    </>
+  );
+}
+
+// ---- 2 · Classify -----------------------------------------------------------
+
+function pinToggle(
+  label: string,
+  key: keyof ColorClassification,
+) {
+  return { label, key };
+}
+
+function ClassifyBlock() {
+  const { settings, setSettings, run } = useStore();
+  const o = settings.overrides;
+  const clf = run.classification;
+  const flags = [
+    pinToggle("graphic design", "isGraphicDesign"),
+    pinToggle("solid background", "isBackgroundASolidColor"),
+    pinToggle("translucid object", "hasTranslucidObject"),
+  ] as const;
+
+  return (
+    <>
+      <Section label="override (pin to skip the model)">
+        <input
+          placeholder="color_name — auto"
+          value={o.classification?.colorName ?? ""}
+          onChange={(e) =>
+            setSettings((s) => ({ ...s, overrides: { ...s.overrides, classification: { ...s.overrides.classification, colorName: e.target.value || undefined } } }))
+          }
+          className="h-7 w-full rounded border border-input bg-transparent px-2 text-xs"
+        />
+        {flags.map((f) => {
+          const pinned = o.classification?.[f.key];
+          const isPinned = pinned !== undefined;
+          return (
+            <div key={f.key} className="flex items-center justify-between">
+              <span className="text-[11px] text-muted-foreground">{f.label}</span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[10px] text-muted-foreground">{isPinned ? String(pinned) : "auto"}</span>
+                <Switch
+                  checked={isPinned ? Boolean(pinned) : false}
+                  onCheckedChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, classification: { ...s.overrides.classification, [f.key]: v } } }))}
+                  aria-label={`pin ${f.label}`}
+                />
+                {isPinned && (
+                  <button
+                    className="text-[10px] text-muted-foreground hover:text-foreground"
+                    onClick={() => setSettings((s) => { const c = { ...s.overrides.classification }; delete c[f.key]; return { ...s, overrides: { ...s.overrides, classification: c } }; })}
+                    aria-label={`unpin ${f.label}`}
+                  >unpin</button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </Section>
+
+      <Section label="result">
+        {clf ? (
+          <div className="flex flex-col items-center gap-1">
+            <Badge className="border-primary/40 text-primary">{clf.colorName}</Badge>
+            <div className="font-mono text-[10px] text-muted-foreground">
+              design {String(clf.isGraphicDesign)} · solid {String(clf.isBackgroundASolidColor)} · translucid {String(clf.hasTranslucidObject)}
+            </div>
+            {clf.rawArguments != null && (
+              <details className="w-full">
+                <summary className="cursor-pointer text-[10px] text-muted-foreground">raw tool args</summary>
+                <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[9px] text-muted-foreground">{JSON.stringify(clf.rawArguments, null, 1)}</pre>
+              </details>
+            )}
+          </div>
+        ) : (
+          <span className="text-center text-[11px] text-muted-foreground">OpenAI classifier</span>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// ---- 3 · Branch -------------------------------------------------------------
+
+function BranchBlock() {
+  const { settings, setSettings, run } = useStore();
+  const o = settings.overrides;
+  return (
+    <>
+      <Section label="force branch">
+        <div className="flex gap-1.5">
+          {(["auto", "A", "B"] as ForceBranch[]).map((b) => (
+            <Button key={b} size="sm" variant={(o.forceBranch ?? "auto") === b ? "default" : "outline"} onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, forceBranch: b } }))}>
+              {b}
+            </Button>
+          ))}
+        </div>
+        <PromptEdit label="pre-whiten prompt" def={prompts.PRE_WHITEN_PROMPT} value={o.prompts?.preWhiten}
+          onChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, prompts: { ...s.overrides.prompts, preWhiten: v } } }))} />
+      </Section>
+
+      <Section label="result">
+        {run.branch ? (
+          <div className="flex flex-col items-center gap-1 text-center">
+            <div className="text-4xl font-bold text-primary">{run.branch}</div>
+            <span className="text-[10px] text-muted-foreground">{run.branchReason}</span>
+            {run.preWhiten && (
+              <div className="checker mt-1 rounded border border-border">
+                <RasterCanvas image={run.preWhiten.image} className="max-h-16 object-contain" />
+              </div>
+            )}
+          </div>
+        ) : (
+          <span className="text-center text-[11px] text-muted-foreground">A = recolor directly · B = pre-whiten + triangulate</span>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// ---- 4 · Recolor → Matte (centerpiece) --------------------------------------
+
+function CenterBlock({ targetCount }: { targetCount: number }) {
+  const { settings, setSettings, run } = useStore();
+  const targets = settings.overrides.colorTargets ?? settings.colorTargets;
   const variants = run.variants;
   const result = run.result;
-
-  if (!result && variants.length === 0) {
-    return <span className="text-[11px] text-muted-foreground">4 backgrounds → triangulation solve</span>;
-  }
-
   const opacity = variants.length > 0 ? 1 / variants.length : 1;
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-between gap-2">
-      {/* stacked / final preview */}
-      <div className="checker relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-lg border border-border">
-        {result ? (
-          <RasterCanvas image={result.rgba} className="max-h-full max-w-full object-contain" testId="result-canvas" />
-        ) : (
-          <div className="relative flex h-full w-full items-center justify-center">
-            {variants.map((v, i) => (
-              <RasterCanvas
-                key={i}
-                image={v.image}
-                className="absolute max-h-full max-w-full object-contain mix-blend-normal"
-                style={{ opacity }}
-              />
+    <div className="flex h-full min-h-0 flex-row gap-2">
+      {/* left: the live preview */}
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+        <div className="checker relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border border-border">
+          {result ? (
+            <RasterCanvas image={result.rgba} className="max-h-full max-w-full object-contain" testId="result-canvas" />
+          ) : variants.length > 0 ? (
+            <div className="relative flex h-full w-full items-center justify-center">
+              {variants.map((v, i) => (
+                <RasterCanvas key={i} image={v.image} className="absolute max-h-full max-w-full object-contain" style={{ opacity }} />
+              ))}
+            </div>
+          ) : (
+            <span className="p-4 text-center text-[11px] text-muted-foreground">4 backgrounds → least-squares matte</span>
+          )}
+          {result && <span className="absolute bottom-1 right-2 font-mono text-[10px] text-primary">final αPNG</span>}
+          {run.running && variants.length < targetCount && (
+            <span className="absolute left-2 top-1 font-mono text-[10px] text-primary">{variants.length}/{targetCount} · {(opacity).toFixed(2)} opacity</span>
+          )}
+        </div>
+        {/* variant grid */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {targets.map((t, i) => {
+            const v = variants[i];
+            return (
+              <div key={i} className="flex flex-col items-center gap-0.5">
+                <div className="checker h-9 w-full overflow-hidden rounded border border-border">
+                  {v && <RasterCanvas image={v.image} className="h-full w-full object-cover" />}
+                </div>
+                <span className="h-1.5 w-full rounded" style={{ background: t.hex }} title={`${t.key} ${t.hex}`} />
+              </div>
+            );
+          })}
+        </div>
+        {run.estimatedBackgrounds && (
+          <div className="flex items-center justify-center gap-2">
+            {Object.entries(run.estimatedBackgrounds).map(([k, rgb]) => (
+              <span key={k} className="h-3 w-3 rounded-full border border-border" style={{ background: rgbToHex(rgb[0], rgb[1], rgb[2]) }} title={`${k} ${rgbToHex(rgb[0], rgb[1], rgb[2])}`} />
             ))}
           </div>
         )}
-        {result && (
-          <span className="absolute bottom-1 right-2 font-mono text-[10px] text-primary">final αPNG</span>
-        )}
       </div>
 
-      {/* variant grid */}
-      <div className="grid w-full grid-cols-4 gap-1.5">
-        {run.variants.map((v, i) => (
-          <div key={i} className="flex flex-col items-center gap-0.5">
-            <RasterCanvas image={v.image} className="h-10 w-full rounded border border-border object-cover" />
-            <span className="h-1.5 w-full rounded" style={{ background: v.target.hex }} title={`${v.target.key} ${v.target.hex}`} />
-          </div>
-        ))}
-        {Array.from({ length: Math.max(0, 4 - run.variants.length) }).map((_, i) => (
-          <div key={`ph-${i}`} className="h-10 w-full rounded border border-dashed border-border/50" />
-        ))}
-      </div>
-
-      {run.estimatedBackgrounds && result && (
-        <div className="flex w-full items-center justify-center gap-2">
-          {Object.entries(run.estimatedBackgrounds).map(([k, rgb]) => (
-            <span key={k} className="h-3 w-3 rounded-full border border-border" title={`${k} ${rgbToHex(rgb[0], rgb[1], rgb[2])}`} style={{ background: rgbToHex(rgb[0], rgb[1], rgb[2]) }} />
+      {/* right: controls */}
+      <div className="flex w-40 shrink-0 flex-col gap-2 overflow-auto">
+        <Section label="background targets">
+          {targets.map((t, i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <input type="color" value={t.hex.length === 7 ? t.hex : "#000000"}
+                onChange={(e) => { const next = targets.map((x, j) => (j === i ? { ...x, hex: e.target.value } : x)); setSettings((s) => ({ ...s, overrides: { ...s.overrides, colorTargets: next } })); }}
+                className="h-6 w-7 rounded border border-border bg-transparent" aria-label={`${t.key} color`} />
+              <span className="truncate font-mono text-[10px] text-muted-foreground" title={t.key}>{t.key}</span>
+            </div>
           ))}
-        </div>
-      )}
+          <button className="text-left text-[10px] text-muted-foreground hover:text-foreground" onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, colorTargets: DEFAULT_COLOR_TARGETS } }))}>reset defaults</button>
+        </Section>
+        <Section label="recolor prompt">
+          <PromptEdit label="" def={prompts.DESIGN_PROMPT_TEMPLATE} value={settings.overrides.prompts?.designRecolor}
+            onChange={(v) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, prompts: { ...s.overrides.prompts, designRecolor: v } } }))} />
+        </Section>
+        <Section label="previews">
+          {(["checker", "blue", "fitError"] as const).map((k) => (
+            <div key={k} className="flex items-center justify-between">
+              <span className="text-[11px] text-muted-foreground">{k}</span>
+              <Switch checked={settings.previews[k]} onCheckedChange={(v) => setSettings((s) => ({ ...s, previews: { ...s.previews, [k]: v } }))} aria-label={`toggle ${k}`} />
+            </div>
+          ))}
+        </Section>
+      </div>
     </div>
   );
 }
+
+function PromptEdit({ label, def, value, onChange }: { label: string; def: string; value?: string; onChange: (v: string | undefined) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between">
+        {label && <span className="text-[10px] text-muted-foreground">{label}</span>}
+        {value !== undefined && <button className="text-[10px] text-muted-foreground hover:text-foreground" onClick={() => onChange(undefined)}>reset</button>}
+      </div>
+      <Textarea value={value ?? def} onChange={(e) => onChange(e.target.value)} rows={2} className="text-[10px]" />
+    </div>
+  );
+}
+
