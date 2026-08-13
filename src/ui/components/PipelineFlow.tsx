@@ -4,7 +4,7 @@
 // the 4 background colors, previews) is shown READ-ONLY so users understand the
 // process without reading code. Every image output is downloadable.
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/ui/store.ts";
 import { rgbToHex } from "@/domain/color.ts";
 import * as prompts from "@/domain/prompts.ts";
@@ -171,10 +171,10 @@ function ClassifyBlock({ busy }: { busy: boolean }) {
 
   return (
     <>
-      <Section label="classification" editable info="Filled by the model when you Run; you may override any field. Pin all four to skip the OpenAI call entirely.">
+      <Section label="classification" editable info="Filled in by the model when you run. You can override any field — pin all four to skip the classification step.">
         <label className="flex items-center gap-1.5">
           <span className="text-[11px] text-muted-foreground">color name</span>
-          <Info text="The predominant color the model perceives. Auto-filled from the model; type to override." />
+          <Info text="The predominant color the model detects. Filled in from the model; type to override." />
           <span className={`ml-auto rounded px-1 text-[8px] uppercase ${colorPinned ? "bg-primary/20 text-primary" : clf ? "bg-muted text-muted-foreground" : ""}`}>
             {colorPinned ? "pinned" : clf ? "from model" : "pending"}
           </span>
@@ -219,7 +219,7 @@ function ClassifyBlock({ busy }: { busy: boolean }) {
         )}
       </Section>
 
-      <Section label="developer prompt sent" info="The exact instruction sent to the classifier model. Read-only — this is what the app uses.">
+      <Section label="prompt sent to the model" info="The exact instruction the classifier receives.">
         <ReadOnlyText>{prompts.DEVELOPER_PROMPT}</ReadOnlyText>
       </Section>
     </>
@@ -250,7 +250,7 @@ function BranchBlock({ busy }: { busy: boolean }) {
 
   return (
     <>
-      <Section label="branch" editable info="Auto lets the classifier decide; force A or B to experiment. Branch-conditional views below update live with your choice.">
+      <Section label="branch" editable info="Auto lets the classifier choose the route; force A or B to override. The views below update to match your choice.">
         <div className="flex items-center gap-1.5">
           {(["auto", "A", "B"] as ForceBranch[]).map((b) => (
             <Button key={b} size="sm" disabled={busy} variant={(o.forceBranch ?? "auto") === b ? "default" : "outline"} onClick={() => setSettings((s) => ({ ...s, overrides: { ...s.overrides, forceBranch: b } }))}>
@@ -279,7 +279,7 @@ function BranchBlock({ busy }: { busy: boolean }) {
               )}
             </div>
           </div>
-          <Section label="pre-whiten prompt used" info="The exact prompt sent to Gemini to remove the background, with the translucidness addendum resolved from the classification. Read-only.">
+          <Section label="pre-whiten prompt" info="The exact prompt used to remove the background.">
             <ReadOnlyText>{resolvedPreWhiten}</ReadOnlyText>
           </Section>
         </>
@@ -318,8 +318,7 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md bg-muted/30 p-2">
         <span className="flex items-center gap-1.5">
           <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">backgrounds</span>
-          <Info text="The 4 fixed colors the subject is composited over. The math needs 4 chromatically-distinct backgrounds — not user-tunable." />
-          <span className="rounded bg-muted px-1 text-[8px] uppercase tracking-wide text-muted-foreground">read-only</span>
+          <Info text="The 4 fixed colors the subject is placed over. The technique needs four clearly different backgrounds to recover transparency." />
         </span>
         {targets.map((t) => (
           <span key={t.key} className="flex items-center gap-1" title={`${t.key} ${t.hex}`}>
@@ -328,9 +327,8 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
           </span>
         ))}
         <span className="ml-auto flex items-center gap-1.5">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">recolor prompt used ({isDesign ? "design/B" : "non-design/A"})</span>
-          <Info text="The exact recolor prompt sent to Gemini for THIS run's branch, with variables substituted. One call per background." />
-          <span className="rounded bg-muted px-1 text-[8px] uppercase tracking-wide text-muted-foreground">read-only</span>
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">recolor prompt</span>
+          <Info text="The exact recolor prompt for this branch, with values filled in. One prompt is sent per background." />
         </span>
         <div className="flex w-full flex-col gap-1">
           {targets.map((t) => (
@@ -419,22 +417,67 @@ function CenterBlock({ targetCount }: { targetCount: number }) {
 
 /** During generation the frame is split into N horizontal bands — band i shows
  * the i-th horizontal slice of the i-th recolor variant, so the bands assemble
- * into ONE continuous image made of differently-backgrounded stripes (they
- * split-and-merge, not placed aside). object-cover keeps every band framed
- * identically so the slices line up. */
-function MergedSlices({ variants }: { variants: Array<{ image: import("@/domain/models.ts").RasterImage }> }) {
+ * into ONE continuous image made of differently-backgrounded stripes.
+ *
+ * The split is of the IMAGE (its object-contain'd rectangle), not the raw
+ * container: we measure the container, compute where the image actually sits
+ * (letterboxed to preserve aspect), divide THAT rectangle into N equal bands,
+ * and fill each band's leftover letterbox with the variant's own solid
+ * background hex — so the stripes read as one seamless image that fills the
+ * frame edge-to-edge. */
+function MergedSlices({
+  variants,
+}: {
+  variants: Array<{ image: import("@/domain/models.ts").RasterImage; target: import("@/domain/models.ts").ColorTarget }>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setBox({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
   const n = variants.length;
+  const iw = variants[0]?.image.width ?? 1;
+  const ih = variants[0]?.image.height ?? 1;
+
+  // contained image rectangle (object-contain) inside the measured container
+  const a = iw / ih;
+  const cA = box.w / (box.h || 1);
+  const dispH = cA > a ? box.h : box.w / a;
+  const dispW = cA > a ? box.h * a : box.w;
+  const offX = (box.w - dispW) / 2;
+  const offY = (box.h - dispH) / 2;
+  const bandH = dispH / (n || 1);
+
   return (
-    <div className="absolute inset-0 flex flex-col">
-      {variants.map((v, i) => (
-        <div key={i} className="relative min-h-0 w-full overflow-hidden border-b border-primary/20 last:border-b-0" style={{ flex: "1 1 0" }}>
-          {/* full image scaled to the WHOLE frame, shifted up so this band
-              reveals only its own horizontal slice */}
-          <div className="absolute left-0 w-full" style={{ top: `${-i * 100}%`, height: `${n * 100}%` }}>
-            <RasterCanvas image={v.image} className="h-full w-full object-cover" />
+    <div ref={ref} className="absolute inset-0">
+      {box.w > 0 && variants.map((v, i) => {
+        // vertical extent of band i; the first/last bands extend into the top/
+        // bottom letterbox so the solid colour reaches the frame edges.
+        const top = i === 0 ? 0 : offY + i * bandH;
+        const bottom = i === n - 1 ? box.h : offY + (i + 1) * bandH;
+        return (
+          <div
+            key={i}
+            className="absolute left-0 w-full overflow-hidden"
+            style={{ top, height: Math.max(0, bottom - top), background: v.target.hex }}
+          >
+            {/* the FULL image, placed at the contained rect; because the band is
+                clipped, only this variant's own horizontal slice is visible, and
+                the band's hex background fills any left/right letterbox. */}
+            <RasterCanvas
+              image={v.image}
+              className="absolute"
+              style={{ left: offX, top: offY - top, width: dispW, height: dispH }}
+            />
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

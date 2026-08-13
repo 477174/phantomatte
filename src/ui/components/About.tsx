@@ -1,28 +1,36 @@
+import { Github, ExternalLink, Star } from "lucide-react";
+
+const REPO_URL = "https://github.com/477174/phantomatte";
+
+// GitHub sends X-Frame-Options: deny, so a repository cannot be iframe-embedded.
+// Instead we present a rich repo card that opens the project on GitHub.
 export function About() {
   return (
-    <div className="flex flex-col gap-3 text-sm text-muted-foreground">
-      <p>
-        <span className="text-foreground">Phantomatte</span> recovers real transparency (a true alpha
-        channel) from AI image generators that only output flat RGB. It runs entirely in your browser —
-        no backend, no proxy. Your API keys never leave this tab except to OpenAI and Google directly.
-      </p>
-      <p className="font-medium text-foreground">The method — 4-background triangulation matting</p>
-      <p>
-        A classifier (OpenAI) picks the branch. Both branches recolor the subject over four known solid
-        colors (light gray, dark gray, green, pink) and then run the same triangulation solve — the only
-        difference is the pre-step: Branch B first removes the background (pre-whiten), while Branch A
-        (a graphic design already on a non-solid background) skips that and recolors directly. Because
-        the same foreground appears over four different backgrounds, an over-determined least-squares
-        solve (12 equations, 4 unknowns per pixel) recovers the true per-pixel alpha and unmatted color —
-        including semi-transparent regions like glass and hair that binary background removers destroy.
-      </p>
-      <p className="font-medium text-foreground">Research mode</p>
-      <p>
-        Every automatic decision is exposed and editable in the flow builder: pin the classifier flags,
-        force a branch, edit the four background colors and the exact prompts, toggle previews. The
-        inspector shows the real prompts sent, raw model output, estimated backgrounds, the recolor
-        variants, and the least-squares fit-error map — the internals are the feature.
-      </p>
+    <div className="flex flex-col gap-4">
+      <a
+        href={REPO_URL}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="group flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-4 transition-colors hover:border-primary/50 hover:bg-muted/50"
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-background">
+          <Github className="h-6 w-6 text-foreground" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="font-display text-sm font-semibold text-foreground">477174 / phantomatte</span>
+          <span className="truncate text-xs text-muted-foreground">{REPO_URL.replace("https://", "")}</span>
+        </span>
+        <ExternalLink className="ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
+      </a>
+
+      <a
+        href={REPO_URL}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+      >
+        <Star className="h-4 w-4" /> View the project on GitHub
+      </a>
     </div>
   );
 }
