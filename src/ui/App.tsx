@@ -26,8 +26,8 @@ export function App() {
     <TooltipProvider delayDuration={150}>
     <div className="flex h-screen w-screen flex-col overflow-hidden">
       <header className="relative flex shrink-0 items-start justify-between gap-4 border-b border-border bg-card/40 px-7 py-5">
-        <div className="flex flex-col gap-1.5">
-          <img src={`${import.meta.env.BASE_URL}phantomatte_logo.webp`} alt="Phantomatte" className="h-[4.5rem] w-auto drop-shadow-[0_3px_14px_rgba(59,169,221,0.3)]" />
+        <div className="flex flex-col items-start gap-1.5">
+          <img src={`${import.meta.env.BASE_URL}phantomatte_logo.webp`} alt="Phantomatte" width={5665} height={1656} className="block h-[4.5rem] w-auto max-w-none self-start drop-shadow-[0_3px_14px_rgba(59,169,221,0.3)]" />
           <span className="pl-1 text-[13px] text-muted-foreground">
             AI alpha-matte research · frontend-only · BYOK
           </span>
