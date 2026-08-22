@@ -4,7 +4,7 @@ import { useCallback, useRef } from "react";
 import { buildContainer } from "@/composition/container.ts";
 import { EventBus } from "@/events/eventBus.ts";
 import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
-import { useStore, subscribeBus } from "@/ui/store.ts";
+import { useStore, subscribeBus, materializeRaster } from "@/ui/store.ts";
 import type { ResumeState } from "@/application/extractAlphaUseCase.ts";
 import type { RasterImage } from "@/domain/models.ts";
 
@@ -34,6 +34,26 @@ export function useRunner() {
           }
         : undefined;
 
+    // A RESTORED session carries lightweight image placeholders (real dims, EMPTY
+    // pixel buffer) so restore never retains ~500MB of full-res RGBA. But the
+    // pipeline needs REAL pixels: classify/pre-whiten/recolor all `codec.encode`
+    // the source image, and solve reads the variant bands. Encoding an empty
+    // buffer throws "The input data has zero elements" — the resume crash. So
+    // materialize the input (and every reused artifact) back to full-res from its
+    // persisted PNG blob BEFORE handing them to the use case.
+    const sourceImage = (await materializeRaster(inputImage)) ?? inputImage;
+    if (resume) {
+      if (resume.preWhiten) {
+        const image = (await materializeRaster(resume.preWhiten.image)) ?? resume.preWhiten.image;
+        resume.preWhiten = { ...resume.preWhiten, image };
+      }
+      if (resume.variants) {
+        resume.variants = await Promise.all(
+          resume.variants.map(async (v) => ({ ...v, image: (await materializeRaster(v.image)) ?? v.image })),
+        );
+      }
+    }
+
     if (mode === "resume") state.resumeRun();
     else state.startRun();
 
@@ -50,7 +70,7 @@ export function useRunner() {
         bus,
         makeWorker: () => new Worker(new URL("../workers/solve.worker.ts", import.meta.url), { type: "module" }),
       });
-      await useCase.execute(inputImage, controller.signal, resume);
+      await useCase.execute(sourceImage, controller.signal, resume);
     } catch {
       // errors are surfaced via PipelineFailed/PipelineCancelled events
     } finally {

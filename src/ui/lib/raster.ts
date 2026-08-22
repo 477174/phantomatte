@@ -30,6 +30,19 @@ export function registerDownloadBlob(img: RasterImage, provider: () => Promise<B
   downloadBlobProviders.set(img, provider);
 }
 
+/** Read the registered full-res PNG-blob provider, if any. Used to materialize a
+ * restored placeholder (empty pixels) back to full-resolution RGBA when the
+ * pipeline needs real pixels (run/resume). */
+export function getDownloadBlobProvider(img: RasterImage): (() => Promise<Blob | null>) | undefined {
+  return downloadBlobProviders.get(img);
+}
+
+/** Read a registered display bitmap, if any (so it can be carried onto a
+ * materialized full-res image, keeping the cheap preview blit path alive). */
+export function getDisplayBitmap(img: RasterImage): ImageBitmap | undefined {
+  return displayBitmaps.get(img);
+}
+
 /** Paint a RasterImage into a canvas element (downscaled for display). */
 export function drawRaster(canvas: HTMLCanvasElement, img: RasterImage): void {
   if (!img.width || !img.height) return;

@@ -4,7 +4,7 @@
 // the fix for the main-thread block during session restore.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { drawRaster, registerDisplayBitmap, registerDownloadBlob, rasterToUrl, MAX_DISPLAY_DIM } from "@/ui/lib/raster.ts";
+import { drawRaster, registerDisplayBitmap, registerDownloadBlob, getDownloadBlobProvider, getDisplayBitmap, rasterToUrl, MAX_DISPLAY_DIM } from "@/ui/lib/raster.ts";
 import type { RasterImage } from "@/domain/models.ts";
 
 // jsdom canvas is a no-op stub; install a spyable 2d context so we can assert
@@ -87,5 +87,25 @@ describe("rasterToUrl download source", () => {
     expect(url).toBe("blob:full-res");
     // must NOT build a canvas to re-encode (no decode of full-res into memory)
     expect(createEl).not.toHaveBeenCalledWith("canvas");
+  });
+});
+
+describe("registry accessors (used by materializeRaster)", () => {
+  it("getDownloadBlobProvider returns the registered provider (undefined otherwise)", () => {
+    const a: RasterImage = { width: 4, height: 4, channels: 4, data: new Uint8Array(0) };
+    const b: RasterImage = { width: 4, height: 4, channels: 4, data: new Uint8Array(0) };
+    const provider = async () => new Blob([new Uint8Array([1])]);
+    registerDownloadBlob(a, provider);
+    expect(getDownloadBlobProvider(a)).toBe(provider);
+    expect(getDownloadBlobProvider(b)).toBeUndefined();
+  });
+
+  it("getDisplayBitmap returns the registered bitmap (undefined otherwise)", () => {
+    const a: RasterImage = { width: 4, height: 4, channels: 4, data: new Uint8Array(0) };
+    const b: RasterImage = { width: 4, height: 4, channels: 4, data: new Uint8Array(0) };
+    const bmp = { width: 2, height: 2, close() {} } as unknown as ImageBitmap;
+    registerDisplayBitmap(a, bmp);
+    expect(getDisplayBitmap(a)).toBe(bmp);
+    expect(getDisplayBitmap(b)).toBeUndefined();
   });
 });

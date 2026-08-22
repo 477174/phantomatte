@@ -126,6 +126,71 @@ test("Resume continues after a failure, reusing completed stages (fewer new call
   expect(newCalls).toBeGreaterThan(0);
 });
 
+test("Resume AFTER a reload does not crash on empty restored pixels (zero-elements regression)", async ({ page }) => {
+  // Reproduces the reported bug: after a session is RESTORED, its images are
+  // lightweight placeholders (real dims, EMPTY pixel buffer). Resuming passed the
+  // empty input straight to classify -> codec.encode -> new ImageData(empty,w,h)
+  // -> "The input data has zero elements" -> "PipelineFailed · solve: encode
+  // failed", for ANY step. The fix materializes the input (and reused artifacts)
+  // back to full-res from the persisted PNG blob before executing.
+  //
+  // Use a 512x512 input so restore downscales it (worker returns bitmap only, no
+  // full-res buffer) — the placeholder path the bug lives on.
+  const png512: string = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 512;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#d8d8d8"; x.fillRect(0, 0, 512, 512);
+    x.fillStyle = "#2878c8"; x.beginPath(); x.arc(256, 256, 180, 0, 7); x.fill();
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), "image/png"));
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let s = ""; for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+    return btoa(s);
+  });
+  const gemini512 = { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: png512 } }] } }] };
+
+  // First pass: OpenAI classify FAILS, so NO classification is persisted and the
+  // run fails at the very first stage. Resume must then RE-RUN classify, which
+  // encodes the (restored, empty) input — exactly the crash path.
+  let openaiFail = true;
+  await page.route("**/api.openai.com/**", (route) =>
+    openaiFail
+      ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(classificationResponse()) }),
+  );
+  await page.route("**/generativelanguage.googleapis.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gemini512) }),
+  );
+
+  await page.goto("./");
+  await page.getByRole("button", { name: /add keys|add your/i }).first().click();
+  await page.getByLabel("OpenAI API key").fill("sk-e2e");
+  await page.getByLabel("Gemini API key").fill("AIza-e2e");
+  await page.getByRole("button", { name: "Save keys" }).click();
+  await page.setInputFiles('input[type="file"]', { name: "in.png", mimeType: "image/png", buffer: Buffer.from(png512, "base64") });
+  await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled();
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  await expect(page.getByText(/failed at/i)).toBeVisible({ timeout: 15_000 });
+
+  // RELOAD — this restores the session, turning the input into an EMPTY placeholder.
+  await page.reload();
+  // wait for restore to settle (Resume offered), then let classify succeed.
+  const resumeBtn = page.getByRole("button", { name: /Resume \(reuses completed stages\)/i });
+  await expect(resumeBtn).toBeVisible({ timeout: 15_000 });
+  openaiFail = false;
+
+  // capture any page error so a "zero elements" throw would be visible.
+  const pageErrors: string[] = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e)));
+
+  await resumeBtn.click();
+  // MUST complete — not fail with "encode failed / zero elements".
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/zero elements/i)).toHaveCount(0);
+  await expect(page.getByText(/encode failed/i)).toHaveCount(0);
+  expect(pageErrors.join("\n")).not.toMatch(/zero elements/i);
+});
+
 test("keys persist across reload", async ({ page }) => {
   await mockProviders(page);
   await page.goto("./");

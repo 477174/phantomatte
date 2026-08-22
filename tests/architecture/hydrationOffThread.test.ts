@@ -84,4 +84,38 @@ describe("hydration decode stays off the main thread", () => {
     expect(main).toMatch(/decode\.worker\.ts/);
     expect(main).toMatch(/WorkerDecodeClient/);
   });
+
+  // ---- Regression: the RESUME-after-restore "zero elements" crash ----
+  // A restored image has EMPTY pixels; the pipeline ENCODES its source image, and
+  // `new ImageData(emptyData, w, h)` throws. The runner MUST materialize the input
+  // (and reused artifacts) back to full-res from their persisted blob BEFORE
+  // handing them to the use case.
+  it("the store exposes materializeRaster that decodes an empty placeholder from its blob", () => {
+    const store = read("src/ui/store.ts");
+    expect(store).toMatch(/export async function materializeRaster/);
+    // only materializes empty placeholders (live images pass through)
+    expect(store).toMatch(/img\.data\.length > 0/);
+    // decodes via the codec from the registered download blob provider
+    expect(store).toMatch(/getDownloadBlobProvider/);
+    expect(store).toMatch(/codec\.decode/);
+  });
+
+  it("the runner materializes the input AND reused artifacts before execute", () => {
+    const runner = read("src/ui/useRunner.ts");
+    expect(runner).toMatch(/materializeRaster/);
+    // input source is materialized
+    const execIdx = runner.indexOf("useCase.execute");
+    const matIdx = runner.indexOf("materializeRaster");
+    expect(matIdx).toBeGreaterThanOrEqual(0);
+    expect(matIdx).toBeLessThan(execIdx); // materialize happens BEFORE execute
+    // reused resume artifacts (prewhiten + variants) are materialized too
+    expect(runner).toMatch(/resume\.preWhiten/);
+    expect(runner).toMatch(/resume\.variants/);
+  });
+
+  it("raster exposes provider/bitmap accessors so materialize can rehydrate + re-carry them", () => {
+    const raster = read("src/ui/lib/raster.ts");
+    expect(raster).toMatch(/export function getDownloadBlobProvider/);
+    expect(raster).toMatch(/export function getDisplayBitmap/);
+  });
 });

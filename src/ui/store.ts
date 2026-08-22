@@ -16,8 +16,9 @@ import {
   clearSession,
 } from "@/adapters/outbound/sessionStore.ts";
 import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
+import { blobToBytes } from "@/adapters/outbound/blob.ts";
 import { WorkerDecodeClient, type ImageDecoderPort } from "@/adapters/outbound/workerDecodeClient.ts";
-import { registerDisplayBitmap, registerDownloadBlob } from "@/ui/lib/raster.ts";
+import { registerDisplayBitmap, registerDownloadBlob, getDownloadBlobProvider, getDisplayBitmap } from "@/ui/lib/raster.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
@@ -169,6 +170,32 @@ const EMPTY_PIXELS = new Uint8Array(0);
 // bitmap; downloads pull the original PNG blob from IndexedDB on demand.
 function placeholderRaster(width: number, height: number): RasterImage {
   return { width, height, channels: 4, data: EMPTY_PIXELS };
+}
+
+// Materialize a RESTORED placeholder (real dims, EMPTY pixel buffer) back into a
+// full-resolution RasterImage by decoding its persisted PNG blob. Restored images
+// keep no full-res pixels in memory (the ~500MB heap fix), but the pipeline needs
+// REAL pixels the moment it must (re)run a stage that encodes the image — classify
+// / pre-whiten / recolor all do `codec.encode(image)`, which builds
+// `new ImageData(image.data, w, h)` and throws "The input data has zero elements"
+// on an empty buffer. That was the resume crash. Any image already carrying pixels
+// (a live, in-memory image) is returned unchanged. The materialized copy re-carries
+// the original's display bitmap + download-blob provider so previews/downloads keep
+// working. Only called on the cold resume/run path, so the transient full-res
+// buffer is created once, on demand, and not retained across restore.
+export async function materializeRaster(img: RasterImage | null | undefined): Promise<RasterImage | null> {
+  if (!img) return null;
+  if (img.data.length > 0) return img; // already has real pixels
+  const provider = getDownloadBlobProvider(img);
+  if (!provider) return img; // nothing to decode from — leave as-is
+  const blob = await provider();
+  if (!blob) return img;
+  const bytes = await blobToBytes(blob);
+  const full = await codec.decode(bytes); // full-resolution RGBA
+  const bmp = getDisplayBitmap(img);
+  if (bmp) registerDisplayBitmap(full, bmp);
+  registerDownloadBlob(full, provider);
+  return full;
 }
 
 async function loadImage(decoder: ImageDecoderPort, name: string, signal: AbortSignal): Promise<RasterImage | null> {
