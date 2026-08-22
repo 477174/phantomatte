@@ -9,6 +9,7 @@ import { ControlBar } from "./components/ControlBar.tsx";
 import { useRunner } from "@/ui/useRunner.ts";
 import { EventStream } from "./components/EventStream.tsx";
 import { UsagePanel } from "./components/UsagePanel.tsx";
+import { LoadingDialog } from "./components/LoadingDialog.tsx";
 import { Info, KeyRound, RotateCcw, PlayCircle } from "lucide-react";
 
 export function App() {
@@ -65,6 +66,8 @@ export function App() {
       </main>
 
       <ControlBar />
+
+      <LoadingDialog />
 
       <Dialog open={showAbout} onClose={() => setShowAbout(false)} title="Phantomatte" className="max-w-md">
         <About />

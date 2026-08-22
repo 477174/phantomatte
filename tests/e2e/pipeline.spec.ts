@@ -177,3 +177,65 @@ test("reload mid-run restores the session WITHOUT freezing the main thread", asy
   const maxGap = await page.evaluate(() => (window as unknown as { __maxGap: number }).__maxGap);
   expect(maxGap).toBeLessThan(800); // no multi-second freeze on hydrate
 });
+
+test("reopening a completed session shows a loading dialog with a WORKING Cancel (main thread not blocked)", async ({ page }) => {
+  // Big image => heavier decode so the restore dialog is observable.
+  const bigPng: string = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 2048; c.height = 2048;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#d8d8d8"; x.fillRect(0, 0, 2048, 2048);
+    x.fillStyle = "#2878c8"; x.beginPath(); x.arc(1024, 1024, 700, 0, 7); x.fill();
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), "image/png"));
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let s = ""; for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+    return btoa(s);
+  });
+  const bigGemini = { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: bigPng } }] } }] };
+  await page.route("**/api.openai.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(classificationResponse()) }),
+  );
+  await page.route("**/generativelanguage.googleapis.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(bigGemini) }),
+  );
+
+  await page.goto("./");
+  // set keys + upload the big image
+  await page.getByRole("button", { name: /add keys|add your/i }).first().click();
+  await page.getByLabel("OpenAI API key").fill("sk-e2e");
+  await page.getByLabel("Gemini API key").fill("AIza-e2e");
+  await page.getByRole("button", { name: "Save keys" }).click();
+  await page.setInputFiles('input[type="file"]', { name: "big.png", mimeType: "image/png", buffer: Buffer.from(bigPng, "base64") });
+  await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled();
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  // wait until the run completes (settled)
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 20_000 });
+
+  // install a main-thread heartbeat BEFORE reopening, to prove decode is off-thread
+  await page.addInitScript(() => {
+    (window as unknown as { __maxGap: number }).__maxGap = 0;
+    let last = performance.now();
+    setInterval(() => {
+      const now = performance.now();
+      const gap = now - last;
+      const w = window as unknown as { __maxGap: number };
+      if (gap > w.__maxGap) w.__maxGap = gap;
+      last = now;
+    }, 50);
+  });
+  await page.goto("./"); // reopen with the persisted session
+
+  // the loading dialog appears and DESCRIBES what it is restoring
+  const dialog = page.getByTestId("loading-dialog");
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("loading-current")).toContainText(/Decoding/i);
+  await expect(page.getByTestId("loading-progress")).toContainText(/images/i);
+
+  // Cancel must work while loading (main thread not blocked) -> dialog closes
+  await page.getByTestId("loading-cancel").click();
+  await expect(dialog).toBeHidden({ timeout: 5_000 });
+
+  // and the main thread never froze during the restore
+  const maxGap = await page.evaluate(() => (window as unknown as { __maxGap: number }).__maxGap);
+  expect(maxGap).toBeLessThan(800);
+});

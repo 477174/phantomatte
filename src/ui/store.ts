@@ -16,9 +16,26 @@ import {
   clearSession,
 } from "@/adapters/outbound/sessionStore.ts";
 import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
+import { WorkerDecodeClient, type ImageDecoderPort } from "@/adapters/outbound/workerDecodeClient.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
+
+/**
+ * Session-restore (hydration) status, surfaced so the UI can show a loading
+ * dialog with progress + a Cancel button. Decoding runs in a Web Worker so this
+ * status updates and the Cancel button stay responsive (the main thread is not
+ * blocked). `idle` = nothing to restore / done; `loading` = decoding persisted
+ * images; `cancelled` = user aborted the restore.
+ */
+export interface HydrationState {
+  status: "idle" | "loading" | "cancelled";
+  /** images decoded so far / total to decode this restore */
+  done: number;
+  total: number;
+  /** human label of the artifact currently being restored (for the dialog) */
+  current: string | null;
+}
 
 /**
  * Run lifecycle. Only `idle` allows editing levers / picking an image / Running.
@@ -123,26 +140,33 @@ function stageInput(img: RasterImage | null): void {
   void codec.encode(img).then((blob) => { stagedInputBlob = blob; }).catch(() => {});
 }
 
-// Sequential decode queue. Decoding N full-resolution images CONCURRENTLY on
-// reload (input + pre-whiten + 4 variants + result rgba/alpha = up to 8) each
-// allocates a big transient buffer (createImageBitmap + canvas + getImageData);
-// doing them all at once OOM-crashed the tab on large real images. Run one at a
-// time so peak memory stays ~one image, not eight.
-let decodeChain: Promise<unknown> = Promise.resolve();
+// Off-main-thread image decoding. Restoring a session decodes up to 8 full-res
+// PNGs (input + pre-whiten + 4 variants + result rgba/alpha); on the main thread
+// each createImageBitmap+getImageData+copy is a ~0.5-1s SYNCHRONOUS block, which
+// froze the UI (and any Cancel button) during load. The decode worker runs them
+// off-thread so the main loop — and the loading dialog's Cancel — stay live.
+//
+// The decoder is injectable so tests can stub the worker; production wires a real
+// module worker via setDecoderFactory() from the composition root.
+let decoderFactory: () => ImageDecoderPort = () => new WorkerDecodeClient(null, codec);
+export function setDecoderFactory(f: () => ImageDecoderPort): void {
+  decoderFactory = f;
+}
+
 /** hydrate() runs exactly once per page load (guards StrictMode double-invoke). */
 let hydrateStarted = false;
-function loadImage(name: string): Promise<RasterImage | null> {
-  const task = decodeChain.then(async () => {
-    const blob = await loadSessionImage(name);
-    if (!blob) return null;
-    try {
-      return await codec.decode(new Uint8Array(await blob.arrayBuffer()));
-    } catch {
-      return null;
-    }
-  });
-  decodeChain = task.catch(() => {});
-  return task;
+/** active decoder + abort controller for the current restore (so Cancel works). */
+let activeDecoder: ImageDecoderPort | null = null;
+let hydrateAbort: AbortController | null = null;
+
+async function loadImage(decoder: ImageDecoderPort, name: string, signal: AbortSignal): Promise<RasterImage | null> {
+  const blob = await loadSessionImage(name);
+  if (!blob) return null;
+  try {
+    return await decoder.decodeBlob(blob, signal);
+  } catch {
+    return null; // AbortError or decode failure → leave placeholder
+  }
 }
 
 interface AppStore {
@@ -155,6 +179,8 @@ interface AppStore {
   locked: boolean;
   /** set once on mount after attempting to restore a persisted session */
   hydrated: boolean;
+  /** live status of the session-restore image decode (drives the loading dialog) */
+  hydration: HydrationState;
   setKeys: (k: Keys) => void;
   clearKeys: () => void;
   setSettings: (fn: (s: PipelineSettings) => PipelineSettings) => void;
@@ -165,6 +191,8 @@ interface AppStore {
   applyEvent: (e: PipelineEvent) => void;
   resetRun: () => void;
   hydrate: () => Promise<void>;
+  /** abort the in-flight session restore and drop to a clean idle app. */
+  cancelHydration: () => void;
   /** true when the run is settled/interrupted but has partial artifacts to resume from. */
   canResume: () => boolean;
 }
@@ -234,6 +262,7 @@ export const useStore = create<AppStore>((set, get) => ({
   run: emptyRun(),
   locked: false,
   hydrated: false,
+  hydration: { status: "idle", done: 0, total: 0, current: null },
 
   setKeys: (k) => {
     localStorage.setItem(KEYS_LS, JSON.stringify(k));
@@ -303,19 +332,39 @@ export const useStore = create<AppStore>((set, get) => ({
     // pipeline from the input (nothing was billed, so there is nothing to lose).
     return settled && !!st.inputImage;
   },
+  cancelHydration: () => {
+    // Abort the in-flight restore: signal pending decodes, dispose the worker,
+    // clear the persisted session, and drop to a clean idle app. Because decoding
+    // runs off the main thread, this handler runs immediately when clicked.
+    hydrateAbort?.abort();
+    activeDecoder?.dispose();
+    activeDecoder = null;
+    hydrateAbort = null;
+    void clearSession();
+    set({
+      run: emptyRun(),
+      inputImage: null,
+      locked: false,
+      hydrated: true,
+      hydration: { status: "cancelled", done: 0, total: 0, current: null },
+    });
+  },
   resetRun: () => {
     // the ONLY path back to idle: clears the persisted session + unlocks levers.
     // Also re-arm hydrate so a subsequent programmatic hydrate() (and tests) can
     // run again — the StrictMode guard is only meant to dedupe the mount effect.
     hydrateStarted = false;
+    hydrateAbort?.abort();
+    activeDecoder?.dispose();
+    activeDecoder = null;
+    hydrateAbort = null;
     void clearSession();
-    set({ run: emptyRun(), locked: false });
+    set({ run: emptyRun(), locked: false, hydration: { status: "idle", done: 0, total: 0, current: null } });
   },
   hydrate: async () => {
     // Re-entrancy guard: React StrictMode (dev) double-invokes the mount effect,
     // so hydrate() would otherwise run twice concurrently — duplicating image
-    // decodes on the shared decodeChain and firing redundant set() cascades. Run
-    // exactly once per page load.
+    // decodes and firing redundant set() cascades. Run exactly once per page load.
     if (hydrateStarted) return;
     hydrateStarted = true;
     // Phase 1: load the IMAGE-FREE meta and paint immediately. No big buffers are
@@ -347,27 +396,45 @@ export const useStore = create<AppStore>((set, get) => ({
     };
     set({ run, settings: meta.frozenSettings, inputImage: null, locked: isLocked(run.phase), hydrated: true });
 
-    // Phase 2: lazily decode + re-attach images WITHOUT blocking. Each arrives
-    // independently; the store updates as they land.
-    void loadImage(IMG_INPUT).then((img) => { if (img) set({ inputImage: img }); });
+    // Phase 2: decode + re-attach the persisted images OFF the main thread, one
+    // at a time, updating hydration progress so the loading dialog can show what
+    // is being restored and offer a working Cancel. Build the work list first so
+    // we know the total up-front.
+    type Job = { label: string; name: string; apply: (img: RasterImage) => void };
+    const jobs: Job[] = [];
+    jobs.push({ label: "input image", name: IMG_INPUT, apply: (img) => set({ inputImage: img }) });
     if (m.preWhiten) {
-      void loadImage(IMG_PREWHITEN).then((img) => {
-        if (img) set((s) => ({ run: { ...s.run, preWhiten: { image: img, prompt: m.preWhiten!.prompt } } }));
-      });
+      jobs.push({ label: "pre-whitened image", name: IMG_PREWHITEN, apply: (img) => set((s) => ({ run: { ...s.run, preWhiten: { image: img, prompt: m.preWhiten!.prompt } } })) });
     }
     for (const v of m.variants) {
-      void loadImage(imgVariant(v.target.key)).then((img) => {
-        if (!img) return;
-        set((s) => ({ run: { ...s.run, variants: s.run.variants.map((x) => x.target.key === v.target.key ? { ...x, image: img } : x) } }));
-      });
+      jobs.push({ label: `recolor · ${v.target.key}`, name: imgVariant(v.target.key), apply: (img) => set((s) => ({ run: { ...s.run, variants: s.run.variants.map((x) => x.target.key === v.target.key ? { ...x, image: img } : x) } })) });
     }
     if (m.hasResult) {
-      void Promise.all([loadImage(IMG_RESULT_RGBA), loadImage(IMG_RESULT_ALPHA)]).then(([rgba, alpha]) => {
-        if (rgba && alpha) {
-          set((s) => ({ run: { ...s.run, result: { rgba, alpha, estimatedBackgrounds: s.run.estimatedBackgrounds ?? {}, classification: s.run.classification ?? DEFAULT_CLF, checkerPreview: null, bluePreview: null, fitErrorMap: null } } }));
-        }
-      });
+      jobs.push({ label: "final matte (RGBA)", name: IMG_RESULT_RGBA, apply: (rgba) => set((s) => ({ run: { ...s.run, result: { rgba, alpha: s.run.result?.alpha ?? rgba, estimatedBackgrounds: s.run.estimatedBackgrounds ?? {}, classification: s.run.classification ?? DEFAULT_CLF, checkerPreview: null, bluePreview: null, fitErrorMap: null } } })) });
+      jobs.push({ label: "final matte (alpha)", name: IMG_RESULT_ALPHA, apply: (alpha) => set((s) => ({ run: { ...s.run, result: s.run.result ? { ...s.run.result, alpha } : { rgba: alpha, alpha, estimatedBackgrounds: s.run.estimatedBackgrounds ?? {}, classification: s.run.classification ?? DEFAULT_CLF, checkerPreview: null, bluePreview: null, fitErrorMap: null } } })) });
     }
+
+    const decoder = decoderFactory();
+    const abort = new AbortController();
+    activeDecoder = decoder;
+    hydrateAbort = abort;
+    set({ hydration: { status: "loading", done: 0, total: jobs.length, current: jobs[0]?.label ?? null } });
+
+    for (let i = 0; i < jobs.length; i++) {
+      if (abort.signal.aborted) return; // cancelled: cancelHydration already reset state
+      const job = jobs[i];
+      set((s) => ({ hydration: { ...s.hydration, current: job.label } }));
+      const img = await loadImage(decoder, job.name, abort.signal);
+      if (abort.signal.aborted) return;
+      if (img) job.apply(img);
+      set((s) => ({ hydration: { ...s.hydration, done: i + 1 } }));
+    }
+
+    // finished normally
+    decoder.dispose();
+    if (activeDecoder === decoder) activeDecoder = null;
+    if (hydrateAbort === abort) hydrateAbort = null;
+    set({ hydration: { status: "idle", done: jobs.length, total: jobs.length, current: null } });
   },
 
   applyEvent: (e) =>
