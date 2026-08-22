@@ -1,16 +1,20 @@
-// Typed messages for the image-decode Web Worker. The worker decodes a PNG Blob
-// entirely off the main thread and returns BOTH:
+// Typed messages for the image-decode Web Worker. On session restore the worker
+// decodes a persisted PNG Blob entirely off the main thread and returns ONLY:
+//  - the full-resolution dimensions (width/height), and
 //  - a display-sized ImageBitmap (downscaled to <= maxDisplayDim), transferred so
-//    the main thread paints it with a cheap ctx.drawImage(bitmap) (~ms) instead
-//    of rebuilding a full-res canvas (toImageData + putImageData = 100s of ms);
-//  - the full-resolution RGBA ArrayBuffer (also transferred zero-copy) so
-//    downloads keep original quality.
+//    the main thread paints it with a cheap ctx.drawImage(bitmap).
+//
+// It deliberately does NOT return the full-resolution RGBA pixel buffer: keeping
+// 8 full-res buffers (~67MB each) in memory during restore grew the JS heap by
+// ~500MB and caused GC/allocation stalls that blocked the main loop. The
+// full-resolution pixels are re-decoded ON DEMAND from the persisted blob only
+// when a download is requested.
 
 export interface DecodeRequest {
   /** correlates a response to its request */
   id: number;
   blob: Blob;
-  /** longest display edge for the returned ImageBitmap (full-res RGBA is always returned) */
+  /** longest display edge for the returned ImageBitmap */
   maxDisplayDim: number;
 }
 
@@ -18,10 +22,9 @@ export type DecodeResponse =
   | {
       id: number;
       ok: true;
-      /** full-resolution dimensions + RGBA pixels (for downloads) */
+      /** full-resolution dimensions (for canvas sizing + layout math) */
       width: number;
       height: number;
-      buffer: ArrayBuffer;
       /** display-ready, downscaled bitmap (for cheap on-screen paint) */
       bitmap: ImageBitmap;
     }

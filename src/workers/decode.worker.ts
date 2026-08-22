@@ -1,9 +1,10 @@
-// Web Worker: decode PNG blobs OFF the main thread using OffscreenCanvas. Returns
-// (a) a DISPLAY-SIZED ImageBitmap so the main thread only does a cheap
-// drawImage(bitmap), and (b) the full-resolution RGBA buffer for downloads — both
-// transferred zero-copy. This is the fix for "loading blocks the main thread":
-// the expensive createImageBitmap + getImageData + downscale all run here, so the
-// UI (and the loading dialog's Cancel button) stay responsive during restore.
+// Web Worker: decode PNG blobs OFF the main thread using createImageBitmap.
+// Returns the full-resolution DIMENSIONS plus a DISPLAY-SIZED ImageBitmap
+// (transferred zero-copy), so the main thread only does a cheap
+// ctx.drawImage(bitmap). It intentionally does NOT return full-res RGBA: keeping
+// those (~67MB each) resident during restore grew the heap ~500MB and caused the
+// GC/allocation stalls that froze the main loop. Full-res pixels are re-decoded
+// on demand for downloads.
 //
 // Imports NOTHING from the app (no DOM globals beyond worker-safe APIs), so it
 // stays a small standalone chunk.
@@ -15,34 +16,24 @@ self.onmessage = async (ev: MessageEvent<DecodeRequest>) => {
   const post = (m: DecodeResponse, transfer?: Transferable[]) =>
     (self as unknown as Worker).postMessage(m, transfer ?? []);
   try {
-    const bmp = await createImageBitmap(blob);
-    const width = bmp.width;
-    const height = bmp.height;
+    // Read intrinsic dimensions cheaply from a probe bitmap, then produce the
+    // downscaled display bitmap. Both createImageBitmap calls run off-thread.
+    const probe = await createImageBitmap(blob);
+    const width = probe.width;
+    const height = probe.height;
+    probe.close();
 
-    // full-resolution RGBA (for downloads) — done here so the main thread never
-    // touches getImageData on a large image.
-    const full = new OffscreenCanvas(width, height);
-    const fctx = full.getContext("2d");
-    if (!fctx) throw new Error("no 2d context (OffscreenCanvas)");
-    fctx.drawImage(bmp, 0, 0);
-    const buffer = fctx.getImageData(0, 0, width, height).data.buffer;
-
-    // display-sized ImageBitmap (for cheap on-screen paint). createImageBitmap
-    // with resize runs off-thread; falls back to the full bitmap if unsupported.
     const scale = Math.min(1, maxDisplayDim / Math.max(width, height));
-    let bitmap: ImageBitmap;
-    if (scale < 1) {
-      bitmap = await createImageBitmap(blob, {
-        resizeWidth: Math.max(1, Math.round(width * scale)),
-        resizeHeight: Math.max(1, Math.round(height * scale)),
-        resizeQuality: "low",
-      });
-    } else {
-      bitmap = await createImageBitmap(blob);
-    }
-    bmp.close();
+    const bitmap =
+      scale < 1
+        ? await createImageBitmap(blob, {
+            resizeWidth: Math.max(1, Math.round(width * scale)),
+            resizeHeight: Math.max(1, Math.round(height * scale)),
+            resizeQuality: "low",
+          })
+        : await createImageBitmap(blob);
 
-    post({ id, ok: true, width, height, buffer, bitmap }, [buffer, bitmap]);
+    post({ id, ok: true, width, height, bitmap }, [bitmap]);
   } catch (err) {
     post({ id, ok: false, error: (err as Error).message });
   }

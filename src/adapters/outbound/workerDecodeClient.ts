@@ -1,31 +1,32 @@
-// Decodes persisted PNG blobs to RasterImage OFF the main thread via a Web
-// Worker (OffscreenCanvas). One reusable worker handles a queue of blobs; each
-// decode transfers its pixel buffer back zero-copy. Falls back to the synchronous
-// canvas codec when Worker/OffscreenCanvas is unavailable (jsdom, old browsers).
+// Decodes persisted PNG blobs for session restore OFF the main thread via a Web
+// Worker. One reusable worker handles a queue of blobs; each decode returns the
+// full-resolution DIMENSIONS plus a display-sized ImageBitmap (transferred
+// zero-copy) — NOT the full-res RGBA. Keeping full-res buffers resident during
+// restore grew the heap ~500MB and caused GC/allocation stalls that froze the
+// main loop. Full-res pixels are re-decoded on demand for downloads.
 //
-// This is what keeps the UI responsive during session restore: the heavy
-// createImageBitmap + getImageData + pixel copy run in the worker, so the main
-// thread (and the Cancel button) never block.
+// Falls back to createImageBitmap (or the canvas codec) on the main thread when
+// no Worker is available (jsdom / old browsers).
 
-import type { RasterImage } from "@/domain/models.ts";
 import type { ImageCodecPort } from "@/application/ports.ts";
 import type { DecodeRequest, DecodeResponse } from "@/workers/decodeMessages.ts";
 import { MAX_DISPLAY_DIM } from "@/ui/lib/raster.ts";
 
 /**
- * Result of decoding a persisted blob:
- *  - `image`: full-resolution RGBA (used for downloads and the merged-slice math);
+ * Result of decoding a persisted blob for DISPLAY:
+ *  - `width`/`height`: full-resolution dimensions (for canvas sizing + layout);
  *  - `bitmap`: a display-sized ImageBitmap produced OFF the main thread, so the
- *    preview canvas can paint it cheaply. `null` when the fallback (main-thread
- *    codec) was used and no bitmap is available.
+ *    preview canvas paints it cheaply. `null` only in environments without
+ *    ImageBitmap (jsdom) — the full-res pixels are never retained here.
  */
 export interface DecodedImage {
-  image: RasterImage;
+  width: number;
+  height: number;
   bitmap: ImageBitmap | null;
 }
 
 export interface ImageDecoderPort {
-  /** Decode a PNG blob. Rejects with AbortError if the signal fires. */
+  /** Decode a PNG blob for display. Rejects with AbortError if the signal fires. */
   decodeBlob(blob: Blob, signal?: AbortSignal): Promise<DecodedImage>;
   /** Release the worker (call when hydration finishes / is cancelled). */
   dispose(): void;
@@ -72,10 +73,7 @@ export class WorkerDecodeClient implements ImageDecoderPort {
       this.pending.delete(msg.id);
       if (p.signal && p.onAbort) p.signal.removeEventListener("abort", p.onAbort);
       if (msg.ok) {
-        p.resolve({
-          image: { width: msg.width, height: msg.height, channels: 4, data: new Uint8Array(msg.buffer) },
-          bitmap: msg.bitmap,
-        });
+        p.resolve({ width: msg.width, height: msg.height, bitmap: msg.bitmap });
       } else {
         p.reject(new Error(msg.error));
       }
@@ -94,12 +92,19 @@ export class WorkerDecodeClient implements ImageDecoderPort {
 
     const worker = this.ensureWorker();
     if (!worker) {
-      // main-thread fallback (unsupported env): still honor abort. No bitmap —
-      // drawRaster will fall back to its own downscale path.
+      // main-thread fallback (unsupported env): decode just enough for display,
+      // still honoring abort. Prefer createImageBitmap; else use the codec only
+      // to read dimensions (no full-res retention here).
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (typeof createImageBitmap === "function") {
+        const bitmap = await createImageBitmap(blob);
+        if (signal?.aborted) { bitmap.close?.(); throw new DOMException("Aborted", "AbortError"); }
+        return { width: bitmap.width, height: bitmap.height, bitmap };
+      }
       const bytes = new Uint8Array(await blobBytes(blob));
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      return { image: await this.fallback.decode(bytes), bitmap: null };
+      const img = await this.fallback.decode(bytes);
+      return { width: img.width, height: img.height, bitmap: null };
     }
 
     const id = ++this.seq;

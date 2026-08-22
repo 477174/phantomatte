@@ -11,21 +11,40 @@ const root = join(__dirname, "../..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 describe("hydration decode stays off the main thread", () => {
-  it("the decode worker uses OffscreenCanvas + createImageBitmap", () => {
+  it("the decode worker decodes off-thread via createImageBitmap", () => {
     const w = read("src/workers/decode.worker.ts");
-    expect(w).toMatch(/OffscreenCanvas/);
     expect(w).toMatch(/createImageBitmap/);
-    // transfers the pixel buffer back (zero-copy)
-    expect(w).toMatch(/\bbuffer\b/);
     expect(w).toMatch(/transfer/);
   });
 
-  it("the decode worker returns a DISPLAY-sized ImageBitmap (so the main thread only blits)", () => {
+  it("the decode worker returns ONLY a DISPLAY-sized bitmap + dims — NOT full-res RGBA", () => {
     const w = read("src/workers/decode.worker.ts");
     // produces a downscaled bitmap off-thread and transfers it back
     expect(w).toMatch(/resizeWidth/);
-    expect(w).toMatch(/bitmap/);
-    expect(w).toMatch(/\[\s*buffer\s*,\s*bitmap\s*\]/);
+    expect(w).toMatch(/\[\s*bitmap\s*\]/);
+    // the ~500MB-heap regression: the worker must NOT read/return full-res pixels
+    expect(w).not.toMatch(/getImageData/);
+    expect(w).not.toMatch(/\bbuffer\b/);
+  });
+
+  it("restored images retain no full-res pixels: store uses a placeholder + lazy download blob", () => {
+    const store = read("src/ui/store.ts");
+    // hydrate builds a lightweight placeholder (empty pixels) and registers a
+    // lazy full-res blob provider for downloads — never retaining RGBA.
+    expect(store).toMatch(/placeholderRaster/);
+    expect(store).toMatch(/registerDownloadBlob/);
+    expect(store).toMatch(/EMPTY_PIXELS/);
+  });
+
+  it("downloads pull the full-res blob on demand (no in-memory decode of restored images)", () => {
+    const raster = read("src/ui/lib/raster.ts");
+    expect(raster).toMatch(/registerDownloadBlob/);
+    // rasterToUrl prefers the registered blob provider before any canvas encode
+    const fn = raster.slice(raster.indexOf("export async function rasterToUrl"));
+    const idxProvider = fn.indexOf("downloadBlobProviders.get");
+    const idxCanvas = fn.indexOf("createElement");
+    expect(idxProvider).toBeGreaterThanOrEqual(0);
+    expect(idxProvider).toBeLessThan(idxCanvas);
   });
 
   it("drawRaster blits a registered display bitmap instead of full-res putImageData", () => {

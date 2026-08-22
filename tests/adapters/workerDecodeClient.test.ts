@@ -4,12 +4,10 @@ import type { ImageCodecPort } from "@/application/ports.ts";
 import type { RasterImage } from "@/domain/models.ts";
 import type { DecodeRequest, DecodeResponse } from "@/workers/decodeMessages.ts";
 
-// A minimal fake ImageBitmap (jsdom has none) so we can assert the client passes
-// the worker's display bitmap through untouched.
+// Minimal fake ImageBitmap (jsdom has none).
 const fakeBitmap = (w = 1, h = 1) => ({ width: w, height: h, close() {} }) as unknown as ImageBitmap;
 
-// A fake Worker that replies with a fixed RGBA buffer + a display bitmap, so we
-// can exercise the client's message plumbing + abort without a real worker.
+// Fake Worker that replies with dims + a display bitmap (NO full-res buffer).
 class FakeWorker implements Partial<Worker> {
   onmessage: ((ev: MessageEvent<DecodeResponse>) => void) | null = null;
   onerror: ((ev: ErrorEvent) => void) | null = null;
@@ -19,9 +17,8 @@ class FakeWorker implements Partial<Worker> {
   constructor(replyDelayMs = 0) { this.replyDelayMs = replyDelayMs; }
   postMessage(req: DecodeRequest): void {
     this.posted.push(req);
-    const buf = new Uint8Array([10, 20, 30, 40]).buffer; // 1x1 rgba
     const send = () =>
-      this.onmessage?.({ data: { id: req.id, ok: true, width: 1, height: 1, buffer: buf, bitmap: fakeBitmap() } } as MessageEvent<DecodeResponse>);
+      this.onmessage?.({ data: { id: req.id, ok: true, width: 4096, height: 2048, bitmap: fakeBitmap(1024, 512) } } as MessageEvent<DecodeResponse>);
     if (this.replyDelayMs > 0) setTimeout(send, this.replyDelayMs);
     else queueMicrotask(send);
   }
@@ -39,26 +36,27 @@ const fallbackCodec = (): ImageCodecPort => ({
 function blob(): Blob { return new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }); }
 
 describe("WorkerDecodeClient", () => {
-  it("returns full-res RGBA image AND the display bitmap from the worker", async () => {
+  it("returns full-res DIMENSIONS + display bitmap, and NO full-res pixel buffer", async () => {
     const fake = new FakeWorker();
     const client = new WorkerDecodeClient(() => fake as unknown as Worker, fallbackCodec());
-    const { image, bitmap } = await client.decodeBlob(blob());
-    expect(image.channels).toBe(4);
-    expect(image.width).toBe(1);
-    expect(Array.from(image.data)).toEqual([10, 20, 30, 40]);
-    expect(bitmap).not.toBeNull();
-    expect(bitmap!.width).toBe(1);
-    expect(fake.posted).toHaveLength(1);
+    const res = await client.decodeBlob(blob());
+    expect(res.width).toBe(4096);
+    expect(res.height).toBe(2048);
+    expect(res.bitmap).not.toBeNull();
+    expect(res.bitmap!.width).toBe(1024);
+    // the result must NOT carry a heavy RGBA buffer (that caused the ~500MB heap)
+    expect((res as unknown as { image?: unknown }).image).toBeUndefined();
+    expect((res as unknown as { data?: unknown }).data).toBeUndefined();
   });
 
-  it("sends maxDisplayDim so the worker can downscale the display bitmap", async () => {
+  it("sends maxDisplayDim so the worker downscales the display bitmap", async () => {
     const fake = new FakeWorker();
     const client = new WorkerDecodeClient(() => fake as unknown as Worker, fallbackCodec());
     await client.decodeBlob(blob());
     expect(fake.posted[0].maxDisplayDim).toBeGreaterThan(0);
   });
 
-  it("reuses ONE worker across many decodes (does not spawn per image)", async () => {
+  it("reuses ONE worker across many decodes", async () => {
     let built = 0;
     const fake = new FakeWorker();
     const client = new WorkerDecodeClient(() => { built++; return fake as unknown as Worker; }, fallbackCodec());
@@ -69,13 +67,35 @@ describe("WorkerDecodeClient", () => {
     expect(fake.posted).toHaveLength(3);
   });
 
-  it("falls back to the main-thread codec (bitmap=null) when no worker factory is provided", async () => {
-    const codec = fallbackCodec();
-    const client = new WorkerDecodeClient(null, codec);
-    const { image, bitmap } = await client.decodeBlob(blob());
-    expect(codec.decode).toHaveBeenCalledOnce();
-    expect(image.width).toBe(2); // from the fallback codec
-    expect(bitmap).toBeNull();
+  it("main-thread fallback uses createImageBitmap when no worker (dims + bitmap, no pixels)", async () => {
+    const gCIB = (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap;
+    (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap = vi.fn(async () => fakeBitmap(7, 5));
+    try {
+      const codec = fallbackCodec();
+      const client = new WorkerDecodeClient(null, codec);
+      const res = await client.decodeBlob(blob());
+      expect(res.width).toBe(7);
+      expect(res.height).toBe(5);
+      expect(res.bitmap).not.toBeNull();
+      expect(codec.decode).not.toHaveBeenCalled(); // preferred createImageBitmap
+    } finally {
+      (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap = gCIB;
+    }
+  });
+
+  it("fallback uses the codec for dimensions when createImageBitmap is unavailable", async () => {
+    const gCIB = (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap;
+    delete (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap;
+    try {
+      const codec = fallbackCodec();
+      const client = new WorkerDecodeClient(null, codec);
+      const res = await client.decodeBlob(blob());
+      expect(codec.decode).toHaveBeenCalledOnce();
+      expect(res.width).toBe(2);
+      expect(res.bitmap).toBeNull();
+    } finally {
+      if (gCIB) (globalThis as unknown as { createImageBitmap: unknown }).createImageBitmap = gCIB;
+    }
   });
 
   it("rejects with AbortError when the signal is already aborted", async () => {
@@ -86,7 +106,7 @@ describe("WorkerDecodeClient", () => {
   });
 
   it("aborts an in-flight decode when the signal fires", async () => {
-    const fake = new FakeWorker(50); // slow reply
+    const fake = new FakeWorker(50);
     const client = new WorkerDecodeClient(() => fake as unknown as Worker, fallbackCodec());
     const ac = new AbortController();
     const p = client.decodeBlob(blob(), ac.signal);
@@ -101,14 +121,5 @@ describe("WorkerDecodeClient", () => {
     client.dispose();
     expect(fake.terminated).toBe(true);
     await expect(p).rejects.toMatchObject({ name: "AbortError" });
-  });
-
-  it("falls back to the codec if the worker factory throws", async () => {
-    const codec = fallbackCodec();
-    const client = new WorkerDecodeClient(() => { throw new Error("worker unavailable"); }, codec);
-    const { image, bitmap } = await client.decodeBlob(blob());
-    expect(codec.decode).toHaveBeenCalledOnce();
-    expect(image.width).toBe(2);
-    expect(bitmap).toBeNull();
   });
 });

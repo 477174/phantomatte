@@ -4,7 +4,7 @@
 // the fix for the main-thread block during session restore.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { drawRaster, registerDisplayBitmap, MAX_DISPLAY_DIM } from "@/ui/lib/raster.ts";
+import { drawRaster, registerDisplayBitmap, registerDownloadBlob, rasterToUrl, MAX_DISPLAY_DIM } from "@/ui/lib/raster.ts";
 import type { RasterImage } from "@/domain/models.ts";
 
 // jsdom canvas is a no-op stub; install a spyable 2d context so we can assert
@@ -58,5 +58,34 @@ describe("drawRaster display fast-path", () => {
     // downscaled onto a display-capped canvas (<= MAX_DISPLAY_DIM), via drawImage
     expect(canvas.width).toBeLessThanOrEqual(MAX_DISPLAY_DIM);
     expect(drawImage).toHaveBeenCalled();
+  });
+
+  it("a placeholder with EMPTY pixel data + no bitmap paints nothing (no crash)", () => {
+    const img: RasterImage = { width: 4096, height: 4096, channels: 4, data: new Uint8Array(0) };
+    const { canvas, drawImage, putImageData } = stubCanvas();
+    expect(() => drawRaster(canvas, img)).not.toThrow();
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(putImageData).not.toHaveBeenCalled();
+  });
+});
+
+describe("rasterToUrl download source", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    (globalThis as unknown as { URL: { createObjectURL: unknown } }).URL.createObjectURL = vi.fn(() => "blob:full-res");
+  });
+
+  it("downloads the registered full-res PNG blob WITHOUT decoding it (restored image)", async () => {
+    // a restored placeholder: real dims, empty pixels, but a full-res blob provider
+    const img: RasterImage = { width: 4096, height: 4096, channels: 4, data: new Uint8Array(0) };
+    const fullBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" });
+    const provider = vi.fn(async () => fullBlob);
+    registerDownloadBlob(img, provider);
+    const createEl = vi.spyOn(document, "createElement");
+    const url = await rasterToUrl(img);
+    expect(provider).toHaveBeenCalledOnce();
+    expect(url).toBe("blob:full-res");
+    // must NOT build a canvas to re-encode (no decode of full-res into memory)
+    expect(createEl).not.toHaveBeenCalledWith("canvas");
   });
 });

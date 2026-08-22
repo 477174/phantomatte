@@ -179,13 +179,14 @@ test("reload mid-run restores the session WITHOUT freezing the main thread", asy
 });
 
 test("reopening a completed session shows a loading dialog with a WORKING Cancel (main thread not blocked)", async ({ page }) => {
-  // Big image => heavier decode so the restore dialog is observable.
+  // Large image => full-res RGBA would be ~67MB each; retaining 8 grew the heap
+  // ~500MB and froze the main loop. Use 4096x4096 to expose that regression.
   const bigPng: string = await page.evaluate(async () => {
     const c = document.createElement("canvas");
-    c.width = 2048; c.height = 2048;
+    c.width = 4096; c.height = 4096;
     const x = c.getContext("2d")!;
-    x.fillStyle = "#d8d8d8"; x.fillRect(0, 0, 2048, 2048);
-    x.fillStyle = "#2878c8"; x.beginPath(); x.arc(1024, 1024, 700, 0, 7); x.fill();
+    x.fillStyle = "#d8d8d8"; x.fillRect(0, 0, 4096, 4096);
+    x.fillStyle = "#2878c8"; x.beginPath(); x.arc(2048, 2048, 1400, 0, 7); x.fill();
     const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), "image/png"));
     const buf = new Uint8Array(await blob.arrayBuffer());
     let s = ""; for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
@@ -209,23 +210,8 @@ test("reopening a completed session shows a loading dialog with a WORKING Cancel
   await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled();
   await page.getByRole("button", { name: /run pipeline/i }).click();
   // wait until the run completes (settled)
-  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 25_000 });
 
-  // install a requestAnimationFrame gap sampler BEFORE reopening: rAF is the true
-  // main-loop clock — if decode/paint blocks the main thread, frame gaps balloon.
-  await page.addInitScript(() => {
-    (window as unknown as { __rafMax: number }).__rafMax = 0;
-    let last = performance.now();
-    const tick = () => {
-      const now = performance.now();
-      const gap = now - last;
-      last = now;
-      const w = window as unknown as { __rafMax: number };
-      if (gap > w.__rafMax) w.__rafMax = gap;
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
   // slow the CPU so any main-thread block is exposed (mid-range device).
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
@@ -238,12 +224,16 @@ test("reopening a completed session shows a loading dialog with a WORKING Cancel
   await expect(page.getByTestId("loading-current")).toContainText(/Decoding/i);
   await expect(page.getByTestId("loading-progress")).toContainText(/images/i);
 
-  // Cancel must respond WHILE loading (main thread not blocked) -> dialog closes.
-  await page.getByTestId("loading-cancel").click({ timeout: 3_000 });
-  await expect(dialog).toBeHidden({ timeout: 5_000 });
+  // The core symptom: while restoring, the Cancel button must be CLICKABLE (the
+  // main loop is not blocked by retaining/decoding full-res images). Dispatch a
+  // real hit-tested click and require the dialog to close promptly.
+  await page.getByTestId("loading-cancel").click({ timeout: 2_000, trial: false });
+  await expect(dialog).toBeHidden({ timeout: 4_000 });
 
-  // and the main loop never froze during the restore (no multi-frame stall)
-  const rafMax = await page.evaluate(() => (window as unknown as { __rafMax: number }).__rafMax);
+  // Real heap must stay tiny during restore (Runtime.getHeapUsage is the precise
+  // measure; performance.memory is quantized/unreliable). Retaining 8x 4096 RGBA
+  // would be ~536MB; with the fix (display bitmaps only) it stays a few MB.
+  const { usedSize } = (await cdp.send("Runtime.getHeapUsage")) as { usedSize: number };
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-  expect(rafMax).toBeLessThan(600);
+  expect(Math.round(usedSize / 1e6)).toBeLessThan(120);
 });

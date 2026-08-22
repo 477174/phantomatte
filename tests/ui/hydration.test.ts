@@ -37,7 +37,7 @@ class GatedDecoder implements ImageDecoderPort {
       const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
       if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });
-      this.releasers.push(() => resolve({ image: img(), bitmap: fakeBitmap() }));
+      this.releasers.push(() => resolve({ width: 4096, height: 4096, bitmap: fakeBitmap() }));
       this.rejecters.push(reject);
     });
   }
@@ -58,7 +58,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   // restore default main-thread decoder factory
-  setDecoderFactory(() => ({ decodeBlob: async () => ({ image: img(), bitmap: null }), dispose() {} }));
+  setDecoderFactory(() => ({ decodeBlob: async () => ({ width: 2, height: 2, bitmap: null }), dispose() {} }));
 });
 
 // helper: persist a settled session (input + prewhiten + 4 variants + result)
@@ -156,5 +156,28 @@ describe("hydration — off-thread decode with progress + cancel", () => {
     const vs = useStore.getState().run.variants;
     expect(vs).toHaveLength(4);
     expect(new Set(vs.map((v) => v.target.key)).size).toBe(4);
+  });
+
+  it("restored images retain NO full-res pixels (empty data), only real dimensions", async () => {
+    await seedSession();
+    void useStore.getState().hydrate();
+    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 8; i++) { gated.releaseNext(); await new Promise((r) => setTimeout(r, 5)); }
+    await new Promise((r) => setTimeout(r, 20));
+    const st = useStore.getState();
+    // input + preWhiten + variants + result must all be lightweight placeholders:
+    // real dimensions (from the decoder) but a ZERO-length pixel buffer.
+    const imgs: RasterImage[] = [
+      st.inputImage!,
+      st.run.preWhiten!.image,
+      ...st.run.variants.map((v) => v.image),
+      st.run.result!.rgba,
+      st.run.result!.alpha,
+    ];
+    for (const im of imgs) {
+      expect(im.width).toBe(4096);
+      expect(im.height).toBe(4096);
+      expect(im.data.length).toBe(0); // NO ~67MB RGBA retained
+    }
   });
 });

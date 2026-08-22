@@ -17,7 +17,7 @@ import {
 } from "@/adapters/outbound/sessionStore.ts";
 import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
 import { WorkerDecodeClient, type ImageDecoderPort } from "@/adapters/outbound/workerDecodeClient.ts";
-import { registerDisplayBitmap } from "@/ui/lib/raster.ts";
+import { registerDisplayBitmap, registerDownloadBlob } from "@/ui/lib/raster.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
@@ -160,15 +160,27 @@ let hydrateStarted = false;
 let activeDecoder: ImageDecoderPort | null = null;
 let hydrateAbort: AbortController | null = null;
 
+/** shared empty pixel buffer for restored placeholders (no per-image allocation). */
+const EMPTY_PIXELS = new Uint8Array(0);
+
+// A restored image is a LIGHTWEIGHT placeholder: real width/height (for canvas
+// sizing + merged-slice layout) but an EMPTY pixel buffer, so we never retain
+// full-res RGBA in memory during restore. Preview paints the registered display
+// bitmap; downloads pull the original PNG blob from IndexedDB on demand.
+function placeholderRaster(width: number, height: number): RasterImage {
+  return { width, height, channels: 4, data: EMPTY_PIXELS };
+}
+
 async function loadImage(decoder: ImageDecoderPort, name: string, signal: AbortSignal): Promise<RasterImage | null> {
   const blob = await loadSessionImage(name);
   if (!blob) return null;
   try {
-    const { image, bitmap } = await decoder.decodeBlob(blob, signal);
-    // Register the display-sized bitmap so the preview canvas blits it cheaply
-    // (keeps the main thread free during restore). Full-res `image` is kept for
-    // downloads.
+    const { width, height, bitmap } = await decoder.decodeBlob(blob, signal);
+    const image = placeholderRaster(width, height);
+    // display: blit the small bitmap (cheap, off the retention path)
     if (bitmap) registerDisplayBitmap(image, bitmap);
+    // download: fetch the full-res PNG straight from IndexedDB, no decode/retain
+    registerDownloadBlob(image, () => loadSessionImage(name));
     return image;
   } catch {
     return null; // AbortError or decode failure → leave placeholder

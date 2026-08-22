@@ -19,6 +19,17 @@ export function registerDisplayBitmap(img: RasterImage, bitmap: ImageBitmap): vo
   displayBitmaps.set(img, bitmap);
 }
 
+// Download-source registry. A RESTORED image carries no full-res pixels (to
+// avoid ~500MB heap retention during session restore) — instead we register a
+// provider that yields the original PNG Blob straight from IndexedDB, so a
+// download saves the full-resolution file WITHOUT ever decoding it into memory.
+const downloadBlobProviders = new WeakMap<RasterImage, () => Promise<Blob | null>>();
+
+/** Register a lazy full-resolution PNG-blob provider for a (restored) image. */
+export function registerDownloadBlob(img: RasterImage, provider: () => Promise<Blob | null>): void {
+  downloadBlobProviders.set(img, provider);
+}
+
 /** Paint a RasterImage into a canvas element (downscaled for display). */
 export function drawRaster(canvas: HTMLCanvasElement, img: RasterImage): void {
   if (!img.width || !img.height) return;
@@ -34,6 +45,10 @@ export function drawRaster(canvas: HTMLCanvasElement, img: RasterImage): void {
     ctx.drawImage(bmp, 0, 0);
     return;
   }
+
+  // A restored placeholder has real dims but no pixels; if its display bitmap
+  // isn't ready yet there's nothing to paint (avoid touching empty data).
+  if (img.data.length === 0) return;
 
   const scale = Math.min(1, MAX_DISPLAY_DIM / Math.max(img.width, img.height));
   if (scale < 1) {
@@ -76,8 +91,15 @@ function toCanvasSource(img: RasterImage): HTMLCanvasElement {
 }
 
 /** RasterImage -> object URL PNG at FULL resolution (for <img> / download).
+ * Prefers a registered full-res blob provider (restored images keep no pixels in
+ * memory); otherwise encodes from the in-memory full-res data (live images).
  * Never uses the display-bitmap fast path — downloads must keep original size. */
 export async function rasterToUrl(img: RasterImage): Promise<string> {
+  const provider = downloadBlobProviders.get(img);
+  if (provider) {
+    const blob = await provider();
+    if (blob) return URL.createObjectURL(blob);
+  }
   const canvas = document.createElement("canvas");
   canvas.width = img.width;
   canvas.height = img.height;
