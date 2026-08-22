@@ -211,31 +211,39 @@ test("reopening a completed session shows a loading dialog with a WORKING Cancel
   // wait until the run completes (settled)
   await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 20_000 });
 
-  // install a main-thread heartbeat BEFORE reopening, to prove decode is off-thread
+  // install a requestAnimationFrame gap sampler BEFORE reopening: rAF is the true
+  // main-loop clock — if decode/paint blocks the main thread, frame gaps balloon.
   await page.addInitScript(() => {
-    (window as unknown as { __maxGap: number }).__maxGap = 0;
+    (window as unknown as { __rafMax: number }).__rafMax = 0;
     let last = performance.now();
-    setInterval(() => {
+    const tick = () => {
       const now = performance.now();
       const gap = now - last;
-      const w = window as unknown as { __maxGap: number };
-      if (gap > w.__maxGap) w.__maxGap = gap;
       last = now;
-    }, 50);
+      const w = window as unknown as { __rafMax: number };
+      if (gap > w.__rafMax) w.__rafMax = gap;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   });
+  // slow the CPU so any main-thread block is exposed (mid-range device).
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+
   await page.goto("./"); // reopen with the persisted session
 
   // the loading dialog appears and DESCRIBES what it is restoring
   const dialog = page.getByTestId("loading-dialog");
-  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("loading-current")).toContainText(/Decoding/i);
   await expect(page.getByTestId("loading-progress")).toContainText(/images/i);
 
-  // Cancel must work while loading (main thread not blocked) -> dialog closes
-  await page.getByTestId("loading-cancel").click();
+  // Cancel must respond WHILE loading (main thread not blocked) -> dialog closes.
+  await page.getByTestId("loading-cancel").click({ timeout: 3_000 });
   await expect(dialog).toBeHidden({ timeout: 5_000 });
 
-  // and the main thread never froze during the restore
-  const maxGap = await page.evaluate(() => (window as unknown as { __maxGap: number }).__maxGap);
-  expect(maxGap).toBeLessThan(800);
+  // and the main loop never froze during the restore (no multi-frame stall)
+  const rafMax = await page.evaluate(() => (window as unknown as { __rafMax: number }).__rafMax);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  expect(rafMax).toBeLessThan(600);
 });

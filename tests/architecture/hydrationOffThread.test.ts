@@ -16,8 +16,33 @@ describe("hydration decode stays off the main thread", () => {
     expect(w).toMatch(/OffscreenCanvas/);
     expect(w).toMatch(/createImageBitmap/);
     // transfers the pixel buffer back (zero-copy)
-    expect(w).toMatch(/\[\s*buffer\s*\]/);
+    expect(w).toMatch(/\bbuffer\b/);
     expect(w).toMatch(/transfer/);
+  });
+
+  it("the decode worker returns a DISPLAY-sized ImageBitmap (so the main thread only blits)", () => {
+    const w = read("src/workers/decode.worker.ts");
+    // produces a downscaled bitmap off-thread and transfers it back
+    expect(w).toMatch(/resizeWidth/);
+    expect(w).toMatch(/bitmap/);
+    expect(w).toMatch(/\[\s*buffer\s*,\s*bitmap\s*\]/);
+  });
+
+  it("drawRaster blits a registered display bitmap instead of full-res putImageData", () => {
+    const raster = read("src/ui/lib/raster.ts");
+    expect(raster).toMatch(/registerDisplayBitmap/);
+    // the display fast-path (displayBitmaps.get -> drawImage) lives INSIDE
+    // drawRaster, before its own downscale/putImageData fallback.
+    const draw = raster.slice(raster.indexOf("export function drawRaster"));
+    const idxBitmap = draw.indexOf("displayBitmaps.get");
+    const idxPut = draw.indexOf("putImageData");
+    expect(idxBitmap).toBeGreaterThanOrEqual(0);
+    expect(idxBitmap).toBeLessThan(idxPut);
+  });
+
+  it("the store registers the worker's display bitmap during restore", () => {
+    const store = read("src/ui/store.ts");
+    expect(store).toMatch(/registerDisplayBitmap/);
   });
 
   it("the store hydrate loop decodes via the injected decoder, not codec.decode", () => {

@@ -4,8 +4,12 @@ import type { ImageCodecPort } from "@/application/ports.ts";
 import type { RasterImage } from "@/domain/models.ts";
 import type { DecodeRequest, DecodeResponse } from "@/workers/decodeMessages.ts";
 
-// A fake Worker that decodes by replying with a fixed RGBA buffer, so we can
-// exercise the client's message plumbing + abort without a real worker.
+// A minimal fake ImageBitmap (jsdom has none) so we can assert the client passes
+// the worker's display bitmap through untouched.
+const fakeBitmap = (w = 1, h = 1) => ({ width: w, height: h, close() {} }) as unknown as ImageBitmap;
+
+// A fake Worker that replies with a fixed RGBA buffer + a display bitmap, so we
+// can exercise the client's message plumbing + abort without a real worker.
 class FakeWorker implements Partial<Worker> {
   onmessage: ((ev: MessageEvent<DecodeResponse>) => void) | null = null;
   onerror: ((ev: ErrorEvent) => void) | null = null;
@@ -16,7 +20,8 @@ class FakeWorker implements Partial<Worker> {
   postMessage(req: DecodeRequest): void {
     this.posted.push(req);
     const buf = new Uint8Array([10, 20, 30, 40]).buffer; // 1x1 rgba
-    const send = () => this.onmessage?.({ data: { id: req.id, ok: true, width: 1, height: 1, buffer: buf } } as MessageEvent<DecodeResponse>);
+    const send = () =>
+      this.onmessage?.({ data: { id: req.id, ok: true, width: 1, height: 1, buffer: buf, bitmap: fakeBitmap() } } as MessageEvent<DecodeResponse>);
     if (this.replyDelayMs > 0) setTimeout(send, this.replyDelayMs);
     else queueMicrotask(send);
   }
@@ -34,14 +39,23 @@ const fallbackCodec = (): ImageCodecPort => ({
 function blob(): Blob { return new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }); }
 
 describe("WorkerDecodeClient", () => {
-  it("decodes via the worker and returns RGBA (channels=4)", async () => {
+  it("returns full-res RGBA image AND the display bitmap from the worker", async () => {
     const fake = new FakeWorker();
     const client = new WorkerDecodeClient(() => fake as unknown as Worker, fallbackCodec());
-    const img = await client.decodeBlob(blob());
-    expect(img.channels).toBe(4);
-    expect(img.width).toBe(1);
-    expect(Array.from(img.data)).toEqual([10, 20, 30, 40]);
+    const { image, bitmap } = await client.decodeBlob(blob());
+    expect(image.channels).toBe(4);
+    expect(image.width).toBe(1);
+    expect(Array.from(image.data)).toEqual([10, 20, 30, 40]);
+    expect(bitmap).not.toBeNull();
+    expect(bitmap!.width).toBe(1);
     expect(fake.posted).toHaveLength(1);
+  });
+
+  it("sends maxDisplayDim so the worker can downscale the display bitmap", async () => {
+    const fake = new FakeWorker();
+    const client = new WorkerDecodeClient(() => fake as unknown as Worker, fallbackCodec());
+    await client.decodeBlob(blob());
+    expect(fake.posted[0].maxDisplayDim).toBeGreaterThan(0);
   });
 
   it("reuses ONE worker across many decodes (does not spawn per image)", async () => {
@@ -55,12 +69,13 @@ describe("WorkerDecodeClient", () => {
     expect(fake.posted).toHaveLength(3);
   });
 
-  it("falls back to the main-thread codec when no worker factory is provided", async () => {
+  it("falls back to the main-thread codec (bitmap=null) when no worker factory is provided", async () => {
     const codec = fallbackCodec();
     const client = new WorkerDecodeClient(null, codec);
-    const img = await client.decodeBlob(blob());
+    const { image, bitmap } = await client.decodeBlob(blob());
     expect(codec.decode).toHaveBeenCalledOnce();
-    expect(img.width).toBe(2); // from the fallback codec
+    expect(image.width).toBe(2); // from the fallback codec
+    expect(bitmap).toBeNull();
   });
 
   it("rejects with AbortError when the signal is already aborted", async () => {
@@ -91,8 +106,9 @@ describe("WorkerDecodeClient", () => {
   it("falls back to the codec if the worker factory throws", async () => {
     const codec = fallbackCodec();
     const client = new WorkerDecodeClient(() => { throw new Error("worker unavailable"); }, codec);
-    const img = await client.decodeBlob(blob());
+    const { image, bitmap } = await client.decodeBlob(blob());
     expect(codec.decode).toHaveBeenCalledOnce();
-    expect(img.width).toBe(2);
+    expect(image.width).toBe(2);
+    expect(bitmap).toBeNull();
   });
 });

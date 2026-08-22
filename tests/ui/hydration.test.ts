@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { useStore, setDecoderFactory } from "@/ui/store.ts";
-import type { ImageDecoderPort } from "@/adapters/outbound/workerDecodeClient.ts";
+import type { DecodedImage, ImageDecoderPort } from "@/adapters/outbound/workerDecodeClient.ts";
 import { defaultSettings } from "@/application/settings.ts";
 import { clearSession, saveSessionImage } from "@/adapters/outbound/sessionStore.ts";
 import type { ExtractionResult, RasterImage } from "@/domain/models.ts";
@@ -24,22 +24,24 @@ const result = (): ExtractionResult => ({
 
 // A decoder whose every decode blocks on a gate we release manually, so tests
 // control timing. Records how many decodes happened + whether disposed.
+const fakeBitmap = () => ({ width: 4, height: 4, close() {} }) as unknown as ImageBitmap;
+
 class GatedDecoder implements ImageDecoderPort {
   decodeCalls = 0;
   disposed = false;
   private releasers: Array<() => void> = [];
   private rejecters: Array<(e: unknown) => void> = [];
-  decodeBlob(_blob: Blob, signal?: AbortSignal): Promise<RasterImage> {
+  decodeBlob(_blob: Blob, signal?: AbortSignal): Promise<DecodedImage> {
     this.decodeCalls++;
-    return new Promise<RasterImage>((resolve, reject) => {
+    return new Promise<DecodedImage>((resolve, reject) => {
       const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
       if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });
-      this.releasers.push(() => resolve(img()));
+      this.releasers.push(() => resolve({ image: img(), bitmap: fakeBitmap() }));
       this.rejecters.push(reject);
     });
   }
-  /** release the next pending decode with a decoded image */
+  /** release the next pending decode with a decoded image + display bitmap */
   releaseNext(): void { this.releasers.shift()?.(); }
   dispose(): void { this.disposed = true; this.rejecters.forEach((r) => r(new DOMException("Aborted", "AbortError"))); }
 }
@@ -56,7 +58,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   // restore default main-thread decoder factory
-  setDecoderFactory(() => ({ decodeBlob: async () => img(), dispose() {} }));
+  setDecoderFactory(() => ({ decodeBlob: async () => ({ image: img(), bitmap: null }), dispose() {} }));
 });
 
 // helper: persist a settled session (input + prewhiten + 4 variants + result)
@@ -107,12 +109,12 @@ describe("hydration — off-thread decode with progress + cancel", () => {
   it("advances progress as each image is decoded, one at a time", async () => {
     await seedSession();
     void useStore.getState().hydrate();
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 40));
     expect(useStore.getState().hydration.done).toBe(0);
     expect(gated.decodeCalls).toBe(1); // sequential: only one in flight
 
     gated.releaseNext();
-    await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 40));
     expect(useStore.getState().hydration.done).toBe(1);
     expect(gated.decodeCalls).toBe(2); // next started only after previous done
   });

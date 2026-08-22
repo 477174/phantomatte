@@ -10,16 +10,29 @@
 import type { RasterImage } from "@/domain/models.ts";
 import type { ImageCodecPort } from "@/application/ports.ts";
 import type { DecodeRequest, DecodeResponse } from "@/workers/decodeMessages.ts";
+import { MAX_DISPLAY_DIM } from "@/ui/lib/raster.ts";
+
+/**
+ * Result of decoding a persisted blob:
+ *  - `image`: full-resolution RGBA (used for downloads and the merged-slice math);
+ *  - `bitmap`: a display-sized ImageBitmap produced OFF the main thread, so the
+ *    preview canvas can paint it cheaply. `null` when the fallback (main-thread
+ *    codec) was used and no bitmap is available.
+ */
+export interface DecodedImage {
+  image: RasterImage;
+  bitmap: ImageBitmap | null;
+}
 
 export interface ImageDecoderPort {
-  /** Decode a PNG blob to raw RGBA. Rejects with AbortError if the signal fires. */
-  decodeBlob(blob: Blob, signal?: AbortSignal): Promise<RasterImage>;
+  /** Decode a PNG blob. Rejects with AbortError if the signal fires. */
+  decodeBlob(blob: Blob, signal?: AbortSignal): Promise<DecodedImage>;
   /** Release the worker (call when hydration finishes / is cancelled). */
   dispose(): void;
 }
 
 interface Pending {
-  resolve: (img: RasterImage) => void;
+  resolve: (r: DecodedImage) => void;
   reject: (err: unknown) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
@@ -59,7 +72,10 @@ export class WorkerDecodeClient implements ImageDecoderPort {
       this.pending.delete(msg.id);
       if (p.signal && p.onAbort) p.signal.removeEventListener("abort", p.onAbort);
       if (msg.ok) {
-        p.resolve({ width: msg.width, height: msg.height, channels: 4, data: new Uint8Array(msg.buffer) });
+        p.resolve({
+          image: { width: msg.width, height: msg.height, channels: 4, data: new Uint8Array(msg.buffer) },
+          bitmap: msg.bitmap,
+        });
       } else {
         p.reject(new Error(msg.error));
       }
@@ -73,27 +89,28 @@ export class WorkerDecodeClient implements ImageDecoderPort {
     return w;
   }
 
-  async decodeBlob(blob: Blob, signal?: AbortSignal): Promise<RasterImage> {
+  async decodeBlob(blob: Blob, signal?: AbortSignal): Promise<DecodedImage> {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
     const worker = this.ensureWorker();
     if (!worker) {
-      // main-thread fallback (unsupported env): still honor abort
+      // main-thread fallback (unsupported env): still honor abort. No bitmap —
+      // drawRaster will fall back to its own downscale path.
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       const bytes = new Uint8Array(await blobBytes(blob));
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      return this.fallback.decode(bytes);
+      return { image: await this.fallback.decode(bytes), bitmap: null };
     }
 
     const id = ++this.seq;
-    return new Promise<RasterImage>((resolve, reject) => {
+    return new Promise<DecodedImage>((resolve, reject) => {
       const onAbort = () => {
         this.pending.delete(id);
         reject(new DOMException("Aborted", "AbortError"));
       };
       if (signal) signal.addEventListener("abort", onAbort, { once: true });
       this.pending.set(id, { resolve, reject, signal, onAbort });
-      const req: DecodeRequest = { id, blob };
+      const req: DecodeRequest = { id, blob, maxDisplayDim: MAX_DISPLAY_DIM };
       worker.postMessage(req);
     });
   }

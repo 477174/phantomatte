@@ -5,11 +5,36 @@ import type { RasterImage } from "@/domain/models.ts";
 // a 16MB backing store + 16MB ImageData per canvas) rendered into every preview
 // canvas is wasteful. Downscale for DISPLAY; the full-res RasterImage is kept for
 // downloads.
-const MAX_DISPLAY_DIM = 1024;
+export const MAX_DISPLAY_DIM = 1024;
+
+// Display-bitmap cache. When an image was decoded in the worker, it hands back a
+// DISPLAY-SIZED ImageBitmap that we register here (keyed by the RasterImage).
+// drawRaster then paints it with a cheap ctx.drawImage(bitmap) — the main thread
+// never runs toImageData/putImageData on a full-res buffer (that was the ~0.5-1s
+// per-image block that froze the UI during session restore).
+const displayBitmaps = new WeakMap<RasterImage, ImageBitmap>();
+
+/** Register a display-ready ImageBitmap for a RasterImage (from the decode worker). */
+export function registerDisplayBitmap(img: RasterImage, bitmap: ImageBitmap): void {
+  displayBitmaps.set(img, bitmap);
+}
 
 /** Paint a RasterImage into a canvas element (downscaled for display). */
 export function drawRaster(canvas: HTMLCanvasElement, img: RasterImage): void {
   if (!img.width || !img.height) return;
+
+  // Fast path: a worker-decoded, display-sized ImageBitmap — just blit it. This
+  // keeps the main thread free (~ms) versus rebuilding a full-res canvas.
+  const bmp = displayBitmaps.get(img);
+  if (bmp) {
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(bmp, 0, 0);
+    return;
+  }
+
   const scale = Math.min(1, MAX_DISPLAY_DIM / Math.max(img.width, img.height));
   if (scale < 1) {
     const src = toCanvasSource(img);
@@ -50,10 +75,14 @@ function toCanvasSource(img: RasterImage): HTMLCanvasElement {
   return c;
 }
 
-/** RasterImage -> object URL PNG (for <img> / download). */
+/** RasterImage -> object URL PNG at FULL resolution (for <img> / download).
+ * Never uses the display-bitmap fast path — downloads must keep original size. */
 export async function rasterToUrl(img: RasterImage): Promise<string> {
   const canvas = document.createElement("canvas");
-  drawRaster(canvas, img);
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext("2d");
+  if (ctx) ctx.putImageData(toImageData(img), 0, 0);
   return await new Promise<string>((resolve) =>
     canvas.toBlob((b) => resolve(b ? URL.createObjectURL(b) : ""), "image/png"),
   );

@@ -17,6 +17,7 @@ import {
 } from "@/adapters/outbound/sessionStore.ts";
 import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
 import { WorkerDecodeClient, type ImageDecoderPort } from "@/adapters/outbound/workerDecodeClient.ts";
+import { registerDisplayBitmap } from "@/ui/lib/raster.ts";
 
 const KEYS_LS = "phantomatte.keys";
 const SETTINGS_LS = "phantomatte.settings";
@@ -163,7 +164,12 @@ async function loadImage(decoder: ImageDecoderPort, name: string, signal: AbortS
   const blob = await loadSessionImage(name);
   if (!blob) return null;
   try {
-    return await decoder.decodeBlob(blob, signal);
+    const { image, bitmap } = await decoder.decodeBlob(blob, signal);
+    // Register the display-sized bitmap so the preview canvas blits it cheaply
+    // (keeps the main thread free during restore). Full-res `image` is kept for
+    // downloads.
+    if (bitmap) registerDisplayBitmap(image, bitmap);
+    return image;
   } catch {
     return null; // AbortError or decode failure → leave placeholder
   }
