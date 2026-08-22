@@ -234,7 +234,9 @@ interface AppStore {
   /** re-enter `running` keeping existing artifacts (Resume after interrupt/fail). */
   resumeRun: () => void;
   applyEvent: (e: PipelineEvent) => void;
-  resetRun: () => void;
+  /** Back to idle. Async: materializes a restored (empty) input to full-res
+   * BEFORE clearing the session, so a subsequent Run has real pixels to encode. */
+  resetRun: () => Promise<void>;
   hydrate: () => Promise<void>;
   /** abort the in-flight session restore and drop to a clean idle app. */
   cancelHydration: () => void;
@@ -394,7 +396,7 @@ export const useStore = create<AppStore>((set, get) => ({
       hydration: { status: "cancelled", done: 0, total: 0, current: null },
     });
   },
-  resetRun: () => {
+  resetRun: async () => {
     // the ONLY path back to idle: clears the persisted session + unlocks levers.
     // Also re-arm hydrate so a subsequent programmatic hydrate() (and tests) can
     // run again — the StrictMode guard is only meant to dedupe the mount effect.
@@ -403,8 +405,21 @@ export const useStore = create<AppStore>((set, get) => ({
     activeDecoder?.dispose();
     activeDecoder = null;
     hydrateAbort = null;
-    void clearSession();
+    // Unlock + go idle IMMEDIATELY so the UI responds instantly.
     set({ run: emptyRun(), locked: false, hydration: { status: "idle", done: 0, total: 0, current: null } });
+    // A RESTORED input is an EMPTY placeholder whose ONLY pixel source is the
+    // persisted PNG blob in IndexedDB. clearSession() deletes that blob, so we
+    // MUST materialize the input to full-res RGBA in memory FIRST — otherwise the
+    // next Run encodes an empty buffer -> new ImageData(emptyData, w, h) ->
+    // "The input data has zero elements". Live (non-empty) inputs pass through
+    // unchanged (no decode). Only THEN clear the session (deletes the blob).
+    const current = get().inputImage;
+    if (current && current.data.length === 0) {
+      const full = await materializeRaster(current);
+      // guard against a concurrent input swap while decoding
+      if (full && full !== current && get().inputImage === current) set({ inputImage: full });
+    }
+    void clearSession();
   },
   hydrate: async () => {
     // Re-entrancy guard: React StrictMode (dev) double-invokes the mount effect,

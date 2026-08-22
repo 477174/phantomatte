@@ -118,4 +118,25 @@ describe("hydration decode stays off the main thread", () => {
     expect(raster).toMatch(/export function getDownloadBlobProvider/);
     expect(raster).toMatch(/export function getDisplayBitmap/);
   });
+
+  // ---- Regression: the Reset->Run "zero elements" crash ----
+  // resetRun() clears the session (deletes the input blob). A restored input is
+  // an EMPTY placeholder whose pixels live ONLY in that blob, so reset MUST
+  // materialize it to full-res BEFORE clearSession, or the next Run encodes an
+  // empty buffer and throws "zero elements".
+  it("resetRun materializes a restored input BEFORE clearSession deletes its blob", () => {
+    const store = read("src/ui/store.ts");
+    // the IMPLEMENTATION (async arrow), not the interface type declaration
+    const reset = store.slice(store.indexOf("resetRun: async"), store.indexOf("hydrate: async"));
+    expect(reset).toMatch(/materializeRaster/);
+    // only an EMPTY placeholder is materialized (live inputs pass through)
+    expect(reset).toMatch(/data\.length === 0/);
+    // ordering: materialize must precede the actual clearSession CALL that
+    // deletes the blob (match the `void clearSession(` call, not the comment).
+    const idxMat = reset.indexOf("materializeRaster");
+    const idxClear = reset.indexOf("void clearSession(");
+    expect(idxMat).toBeGreaterThanOrEqual(0);
+    expect(idxClear).toBeGreaterThanOrEqual(0);
+    expect(idxMat).toBeLessThan(idxClear);
+  });
 });

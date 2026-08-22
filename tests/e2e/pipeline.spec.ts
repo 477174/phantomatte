@@ -191,6 +191,66 @@ test("Resume AFTER a reload does not crash on empty restored pixels (zero-elemen
   expect(pageErrors.join("\n")).not.toMatch(/zero elements/i);
 });
 
+test("Reset then Run AFTER a reload does not crash on empty restored pixels (zero-elements regression)", async ({ page }) => {
+  // Reproduces the reported bug: run -> complete -> reload (restores an EMPTY
+  // input placeholder backed only by the persisted PNG blob) -> RESET (which
+  // clearSession() deletes that blob) -> RUN. Without the fix, the next Run
+  // encodes an empty buffer -> new ImageData(empty,w,h) -> "The input data has
+  // zero elements" -> "PipelineFailed · solve: ... encode failed". The fix
+  // materializes the input to full-res BEFORE reset clears the blob.
+  //
+  // 512x512 so restore downscales it (worker returns bitmap only, no full-res
+  // buffer) — the empty-placeholder path the bug lives on.
+  const png512: string = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 512;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#d8d8d8"; x.fillRect(0, 0, 512, 512);
+    x.fillStyle = "#2878c8"; x.beginPath(); x.arc(256, 256, 180, 0, 7); x.fill();
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), "image/png"));
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let s = ""; for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+    return btoa(s);
+  });
+  const gemini512 = { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: png512 } }] } }] };
+  await page.route("**/api.openai.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(classificationResponse()) }),
+  );
+  await page.route("**/generativelanguage.googleapis.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gemini512) }),
+  );
+
+  await page.goto("./");
+  await page.getByRole("button", { name: /add keys|add your/i }).first().click();
+  await page.getByLabel("OpenAI API key").fill("sk-e2e");
+  await page.getByLabel("Gemini API key").fill("AIza-e2e");
+  await page.getByRole("button", { name: "Save keys" }).click();
+  await page.setInputFiles('input[type="file"]', { name: "in.png", mimeType: "image/png", buffer: Buffer.from(png512, "base64") });
+  await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled();
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 20_000 });
+
+  // RELOAD -> restores the session; input becomes an EMPTY placeholder.
+  await page.reload();
+  const resetBtn = page.getByRole("button", { name: /Reset \(Run pipeline again\)/i });
+  await expect(resetBtn).toBeVisible({ timeout: 15_000 });
+
+  const pageErrors: string[] = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e)));
+
+  // RESET -> deletes the persisted input blob (must materialize first).
+  await resetBtn.click();
+  // back to idle: Run offered, input still present (dimensions shown).
+  await expect(page.getByRole("button", { name: /run pipeline/i })).toBeEnabled({ timeout: 10_000 });
+
+  // RUN -> MUST complete, NOT fail with "encode failed / zero elements".
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/zero elements/i)).toHaveCount(0);
+  await expect(page.getByText(/encode failed/i)).toHaveCount(0);
+  expect(pageErrors.join("\n")).not.toMatch(/zero elements/i);
+});
+
 test("keys persist across reload", async ({ page }) => {
   await mockProviders(page);
   await page.goto("./");
