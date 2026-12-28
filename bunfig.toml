@@ -1,0 +1,6 @@
+# W-3: bun blocks untrusted postinstall scripts by default. Declare trusted deps
+# so local + CI (GitHub Pages) installs are deterministic.
+[install]
+# esbuild (via vite) is the common postinstall; add others if `bun pm untrusted`
+# reports them during install.
+trustedDependencies = ["esbuild", "@google/genai", "protobufjs"]

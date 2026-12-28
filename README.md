@@ -1,164 +1,128 @@
 <p align="center">
-  <img src="phantomatte_logo.webp" alt="phantomatte logo" width="80%">
+  <img src="public/phantomatte_logo.webp" alt="Phantomatte" width="420" />
 </p>
 
-# phantomatte
+<p align="center">
+  <strong>True translucent alpha extraction — physics, not guessing. Frontend-only, Web Worker solver, zero backend.</strong>
+</p>
 
-True translucent alpha extraction — physics, not guessing.
+<p align="center">
+  <a href="https://477174.github.io/phantomatte/"><img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-3BA9DD?logo=githubpages&logoColor=white" alt="Live Demo" /></a>
+  <a href="https://github.com/477174/phantomatte/actions/workflows/ci.yml"><img src="https://github.com/477174/phantomatte/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/477174/phantomatte/actions/workflows/pages.yml"><img src="https://github.com/477174/phantomatte/actions/workflows/pages.yml/badge.svg" alt="Deploy to GitHub Pages" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <a href="https://github.com/477174/phantomatte/tree/v0.2.0"><img src="https://img.shields.io/badge/Python%20CLI-v0.2.0-gray?logo=python" alt="Python v0.2.0" /></a>
+</p>
 
-## What makes this different
+> **Try it with zero API keys:** Open the [live app on GitHub Pages](https://477174.github.io/phantomatte/) and click **"Try interactive demo (no keys)"** to watch the real TypeScript least-squares solver run in a Web Worker over a pre-recorded trace.
 
-Most background removal tools use segmentation AI to classify pixels as foreground or background — a binary decision that destroys translucency. phantomatte instead solves the compositing equation (`observed = foreground * alpha + background * (1 - alpha)`) in reverse, recovering true per-pixel alpha and foreground color through linear algebra. All heavy computation is offloaded to cloud APIs (OpenAI for color detection, Gemini for image editing); locally the tool performs only a 12x4 pseudo-inverse solve per pixel — trivial NumPy. The result: no PyTorch, no TensorFlow, no GPU, no model weights. The entire dependency footprint is openai, google-genai, Pillow, numpy, and python-dotenv.
+## Visual Proof
 
-## How it works
+| 1. Input (opaque scene) | 2. Four solid recolors | 3. Solved RGBA on checker |
+| :---: | :---: | :---: |
+| <img src="docs/assets/input.png" width="260" alt="Input crystal bottle" /> | <img src="docs/assets/recolors-grid.png" width="260" alt="Four target backgrounds" /> | <img src="docs/assets/result-checker.png" width="260" alt="Final matte over checkerboard" /> |
 
-The pipeline has four stages, with a conditional branch after classification:
+| 4. Continuous alpha matte | 5. Per-pixel fit-error residual |
+| :---: | :---: |
+| <img src="docs/assets/alpha-matte.png" width="260" alt="Extracted alpha matte" /> | <img src="docs/assets/fit-error.png" width="260" alt="Per-pixel fit error map" /> |
 
-1. **Classify the image.** The input image is sent to OpenAI via the Responses API with a forced tool call (`submit_predominant_color`). The model returns four values: `color_name` (the dominant background hue in plain English), `is_graphic_design` (whether the image is a flat graphic, logo, or illustration), `is_background_a_solid_color` (whether the background is a uniform flat color), and `has_translucid_object` (whether any foreground element is translucent or semi-transparent). These flags govern which processing path the image takes.
+*Recovered backgrounds by the pure TypeScript solver vs. requested targets:*
+`#d8d8d8` → `[218, 218, 218]` · `#2A2A2A` → `[44, 44, 43]` · `#00b45a` → `[0, 176, 86]` · `#f26fb0` → `[244, 110, 174]`
 
-2. **Branch: pre-whiten or pass through.**
-   - **Graphic design with a non-solid background** — the image passes directly to recoloring using the detected `color_name` as the target to replace.
-   - **Everything else** (photographs, designs with solid backgrounds, etc.) — Gemini is first called to remove the background entirely, producing a transparent PNG on a checkerboard canvas. This *pre-whitening* step eliminates any uncertainty about what the background color actually is before the compositing solve. If `has_translucid_object` is true, the pre-whiten prompt is augmented to preserve translucency and realistic lighting.
+*(Demo transparency: the classification trace was captured live from `gemini-3.5-flash-lite` + TypeSafe `jev-1.16.0` — see `public/demo/manifest.json`. Because Google AI Studio's Free Tier sets `limit: 0` on `gemini-3.1-flash-image`, the 5 image edits were pre-rendered once with Phantomatte's exact prompt templates using a multimodal image-edit model.)*
 
-3. **Recolor the background to 4 known colors.** The image from step 2 — original or pre-whitened — is sent to Gemini four times, replacing the background with light gray `#d8d8d8`, dark gray `#2A2A2A`, green `#00b45a`, and pink `#f26fb0`. Pre-whitened images use a direct background-fill prompt; original images use a color-swap prompt keyed to the detected `color_name`. Either way, this produces four variants of the same image differing only in background color.
+---
 
-4. **Solve the compositing equation.** Each pixel now has 4 observed RGB values over 4 known backgrounds — 12 equations for 4 unknowns (foreground R, G, B, and alpha). A least-squares pseudo-inverse (`np.linalg.pinv`) gives the optimal solution. The fit also produces sRGB-correct conversions via linearization and a residual error map showing where the solve is least reliable.
+## Why 4 Backgrounds? (Origin & First-Principles Intuition)
 
-## Why 4 backgrounds?
+Phantomatte started from a simple physical question before newer multimodal models supported native translucent matting:
 
-### The empirical intuition
+1. *In real life, how can you tell if part of an object is translucent?* You change the background behind it.
+2. *If an image model understands the scene and swaps the background to solid colors, can we recover per-pixel alpha from the variation?*
+3. Testing only **black and white** works for simple transparency, but breaks down on specular highlights and shadows.
+4. Adding **two chromatic backgrounds with comparable overall luminance** (`#00b45a` green and `#f26fb0` pink) creates a common denominator for separating color shifts from transparency — while keeping light gray (`#d8d8d8`) and dark gray (`#2A2A2A`) preserves shadows and highlights.
 
-How do you prove part of an object is translucent? You change what's behind it. Hold a wine glass against a white wall, then against a dark wall — the translucent regions shift in appearance while opaque regions stay the same. Pixels that change between backgrounds are translucent. The compositing equation quantifies exactly how much.
+From those first-principles constraints and strict hexagonal-architecture rules (no magic numbers, decoupled ports, off-main-thread execution), the over-determined linear least-squares solver was formalized via AI-assisted engineering and verified against golden fixtures exported from the original NumPy implementation (`fixtures/solve/`).
 
-### First attempt: 2 grays
+## 2026 Context & Honest Trade-offs
 
-Start with light gray (`#d8d8d8`) and dark gray (`#2A2A2A`). The brightness difference between the two observations reveals the alpha value. With 2 backgrounds and 3 color channels you get 6 equations for 4 unknowns (foreground R, G, B + alpha). Technically overdetermined. Seems sufficient.
+Modern multimodal image models can now generate transparent/alpha outputs natively in many workflows. Phantomatte remains useful as a **research workbench and engineering reference** because it provides:
 
-### The gap
+- **Deterministic diagnostics:** the per-pixel residual map (`fit-error.png`) explicitly shows where the generative edits drifted from the linear compositing model (instead of silently returning a bad cutout).
+- **Split natural-language vs. System-One decisions:** open-ended predominant color naming runs on a lightweight generative model (`gemini-3.5-flash-lite` or `gpt-5-nano`), while the 3 boolean routing flags (`is_graphic_design`, `is_background_a_solid_color`, `has_translucid_object`) run on calibrated **zero-output-token decision models** (`gemini-decision-2` or TypeSafe `jev-1.16.0`).
+- **Single-key BYOK option:** Google Gemini alone covers color naming, boolean decisions, and image editing — no multi-vendor setup required unless you want to compare providers side by side.
+- **Full stage observability:** every prompt, raw model decision probability, estimated background RGB, token count, and cost breakdown is exposed live.
 
-Both grays are achromatic — their R, G, and B components are equal. They vary in luminance only. This creates a degeneracy for colored translucent objects. Consider: "50% transparent red over gray" can look identical to "opaque dark pink over gray" when the only variation between observations is gray brightness. The color channels carry redundant information. You can estimate alpha, but you cannot disambiguate the foreground's actual color from its transparency level.
+---
 
-### The fix: 2 chromatic complements at matched luminance
+## Architecture
 
-Add green (`#00b45a`, luminance ~0.53) and pink (`#f26fb0`, luminance ~0.56). Two design choices govern the pairing:
+Hexagonal (Ports & Adapters) + event-driven, completely frontend-only with lazy-loaded vendor SDK chunks:
 
-- **Nearly identical luminance by design.** The grays already span the luminance axis. Green and pink deliberately avoid duplicating that information and instead target the chrominance gap specifically.
-- **Roughly complementary hue.** Green is high-G / low-R / low-B. Pink is high-R / medium-B / low-G. Between them, all three color channels receive independent variation across the four backgrounds.
+```mermaid
+flowchart LR
+  UI["React UI + Zustand Store<br/>(Live Event Stream & Flow Builder)"] --> UC["ExtractAlphaUseCase<br/>(Application Core)"]
+  UC --> C["PredominantColorPort<br/>Gemini 3.5 Flash-Lite / OpenAI gpt-5-nano"]
+  UC --> D["ImageFlagsDecisionPort<br/>Gemini Decision 2 / TypeSafe Jev 1.16"]
+  UC --> E["ImageEditorPort<br/>Gemini 3.1 Flash Image"]
+  UC --> S["SolvePort (Web Worker)<br/>Pure TS 4-Background Solver"]
+  C -.->|parallel| UC
+  D -.->|parallel| UC
+  S --> P["RGBA + Alpha + Fit Error + Previews"]
+```
 
-Now: 4 backgrounds x 3 channels = 12 equations for 4 unknowns. The system is overdetermined and well-conditioned. The pseudo-inverse gives a robust least-squares solution.
+```text
+src/
+├── domain/        pure: compositing solve, color math, pixel bounds, prompts, pricing (no DOM/SDK)
+├── application/   ports (PredominantColorPort, ImageFlagsDecisionPort, ImageEditorPort, SolvePort) + use case
+├── events/        typed EventBus + PipelineEvent union (drives the live UI)
+├── adapters/      outbound: geminiColorNamer, openaiClassifier, geminiDecision, jevDecision,
+│                  compositeClassifier, geminiEditor, demoProvider, canvasCodec, indexedDb, worker clients
+├── workers/       solve.worker (off-thread math) & decode.worker (off-thread session restore bitmaps)
+├── composition/   single wiring root (lazy-loads SDKs so landing page stays fast)
+└── ui/            React + Tailwind + Radix research workbench
+```
 
-### The 2+2 summary
+Domain purity and off-main-thread hydration invariants are enforced automatically by ESLint rules and architecture tests (`tests/architecture/boundaries.test.ts` and `tests/architecture/hydrationOffThread.test.ts`).
 
-- 2 achromatic backgrounds (grays): span the luminance axis, primarily constraining alpha.
-- 2 chromatic backgrounds (green + pink): span the chrominance axes, disambiguating colored translucency from opacity.
-- Together: full color-space coverage produces a well-conditioned matrix and a stable per-pixel solution.
+### Live Verification Snapshot (Crystal Bottle Input)
 
-## vs Traditional Approaches
+| Stage / Model | Latency | Output | Tokens |
+| :--- | :---: | :--- | :---: |
+| `gemini-3.5-flash-lite` (color naming) | `1294 ms` | `"beige"` | `1164 in / 45 out` |
+| `gemini-decision-2` (System-One flags) | `842 ms` | `design: false (0.10)` · `solid: false (0.01)` · `translucid: true (0.99)` | `853 in / 0 out` |
+| `jev-1.16.0` (TypeSafe System-One flags) | `312 ms` | `design: false (0.22)` · `solid: false (0.06)` · `translucid: true (0.97)` | `2096 in / 65 out` *(output billed $0)* |
 
-| Aspect | Segmentation AI (remove.bg, rembg) | Chroma Key | phantomatte |
-|---|---|---|---|
-| Translucent objects (glass, smoke, sheer fabric) | Binary mask — translucency lost | Partial, with heavy manual tuning | True per-pixel alpha via linear algebra |
-| Forbidden colors | None | Green/blue cannot appear in foreground | None |
-| Color spill | N/A (no background model) | Requires despill pass | No spill — foreground color solved directly |
-| Soft shadows | Usually clipped or lost | Usually clipped | Preserved as partial alpha |
-| Local compute required | GPU inference or large CPU model | Minimal | Minimal (NumPy pseudo-inverse only) |
-| GPU required | Typically yes | No | No |
-| Dependency weight | PyTorch + model weights (GBs) | FFmpeg or similar | openai, google-genai, Pillow, numpy (~MBs) |
+> **Jev image constraint:** TypeSafe Jev rejects images outside `280×280`–`1568×1568` (`78,400–2,458,624` px). `JevFlagDecider` automatically normalizes out-of-range inputs with `fitDimensionsWithinPixelBounds` before encoding.
 
-## Setup
+---
+
+## Develop & Test
+
+Requires [Bun](https://bun.sh/).
 
 ```bash
-uv sync
-cp .env.example .env
-# Edit .env with your API keys
+bun install --frozen-lockfile
+bun run dev        # local Vite dev server
+bun run typecheck  # tsc --noEmit
+bun run lint       # eslint (includes hexagonal boundary rules)
+bun run test       # vitest (unit, contract, architecture, UI) — use `bun run test`, NOT `bun test`
+bun run test:e2e   # playwright E2E (mocked providers + zero-key interactive demo)
+bun run build      # production bundle (defaults to VITE_BASE=/phantomatte/)
 ```
 
-Required environment variables:
+> **Legacy Python CLI & library:** The original Python + NumPy implementation is preserved intact on git tag [`v0.2.0`](https://github.com/477174/phantomatte/tree/v0.2.0).
 
-- `OPENAI_API_KEY` — OpenAI API key
-- `GEMINI_API_KEY` — Google Gemini API key
+## Privacy & BYOK
 
-Suggested models:
+This is a **100% client-side** research tool — there is no backend, proxy, or telemetry. API keys are stored only in your browser's `localStorage` and sent directly to the providers you select:
 
-- `OPENAI_MODEL_COLOR=gpt-5-nano`
-- `GEMINI_MODEL_IMAGE_EDIT=gemini-3.1-flash-image`
+- `generativelanguage.googleapis.com` (Google Gemini — color naming, Decision 2, image editing)
+- `api.openai.com` (optional — OpenAI predominant color naming)
+- `api.typesafe.ai` (optional — TypeSafe Jev boolean flag decisions)
 
-## Usage (CLI)
-
-The `run` command auto-detects whether its argument is a **file** (single-image
-mode) or a **directory** (batch mode). With no argument it falls back to
-`INPUT_DIR` — so the original batch invocation is unchanged.
-
-**Single image** — writes `<stem>_rgba.png` next to the input by default:
-
-```bash
-uv run phantomatte run path/to/photo.jpg
-uv run phantomatte run path/to/photo.jpg -o out.png
-uv run phantomatte run path/to/photo.jpg --alpha --previews --manifest
-```
-
-Single-image flags are opt-in: `--alpha` (grayscale matte), `--previews`
-(checker/blue/fit-error), `--manifest` (JSON). The tool refuses to overwrite the
-input file.
-
-**Batch** — process a folder (default `input_images/`):
-
-```bash
-uv run phantomatte run                              # uses INPUT_DIR
-uv run phantomatte run input_images --limit 5
-```
-
-## Usage (library)
-
-phantomatte is also a reusable background-remover library — `bytes in → RGBA
-out`, no `.env` required:
-
-```python
-from phantomatte import BackgroundRemover
-
-remover = BackgroundRemover.create(
-    openai_api_key="...", gemini_api_key="..."
-)
-result = remover.remove_background_file("wine_glass.jpg")
-remover.save(result, "wine_glass.png")          # RGBA with true translucency
-
-# or stay fully in memory:
-rgba = result.rgba.pixels                        # numpy (H, W, 4) uint8
-alpha = result.alpha.pixels                      # numpy (H, W) uint8
-```
-
-Construct from environment instead of explicit keys with
-`BackgroundRemover.from_env()`. The public surface is `BackgroundRemover`,
-`remove_background`, `RasterImage`, `ExtractionResult`, `ColorClassification`,
-`ColorTarget`, `PipelineSettings`, and `errors`.
-
-### Architecture
-
-The codebase follows a hexagonal (ports & adapters) layout: a pure
-`domain` core (the numpy compositing solve — no IO/SDK imports) and an
-`application` use case talk only to ports; concrete OpenAI/Gemini/Pillow
-adapters are wired at a single composition root. The CLI and the library facade
-are two driving adapters over the same core.
-
-## Outputs
-
-**Batch mode** — for each input image `<stem>.ext`:
-
-| File | Description |
-|---|---|
-| `output_images/final_rgba/<stem>.png` | Extracted foreground with alpha channel (RGBA) |
-| `output_images/alpha_mattes/<stem>.png` | Grayscale alpha matte |
-| `output_images/previews/<stem>__checker.png` | Foreground composited over checkerboard |
-| `output_images/previews/<stem>__blue.png` | Foreground composited over blue background |
-| `output_images/previews/<stem>__fit_error.png` | Residual error heatmap from the least-squares fit |
-
-**Single-image mode** uses single-underscore names next to the output
-(`<stem>_rgba.png`, `<stem>_alpha.png`, `<stem>_checker.png`, etc.).
-
-## Limitations
-
-Output quality depends on Gemini producing geometrically identical recolored images. Pre-whitening introduces an additional failure mode: if Gemini's background removal in step 2 clips translucent edges, creates halos, or alters lighting, that error propagates into all four recolored variants and degrades the compositing solve. If Gemini alters shadows, lighting, or geometry between the four background variants, the linear algebra fit degrades — the compositing equation assumes the foreground is constant across all observations. The fit error map (`__fit_error.png`) visualizes where this assumption breaks down.
+Use scoped keys with spending limits when testing in a browser environment.
 
 ## License
 
-MIT
+[MIT](LICENSE)

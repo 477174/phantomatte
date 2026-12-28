@@ -1,38 +1,8 @@
-# Secrets
-.env
-
-# Virtual environments
-.venv/
-
-# Python caches
-__pycache__/
-*.pyc
-*.pyo
-.coverage
-
-# Build artifacts
-*.egg-info/
+node_modules/
 dist/
-build/
-
-# Type checker cache
-.mypy_cache/
-
-# Generated outputs (large, user-specific)
-output_images/
-tmp/
-input_images/
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS files
+playwright-report/
+test-results/
+*.local
 .DS_Store
-Thumbs.db
-*.Zone.Identifier
 
-# Planning artifacts
-.sisyphus/
+tsconfig.tsbuildinfo

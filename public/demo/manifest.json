@@ -1,0 +1,135 @@
+{
+  "id": "crystal-perfume-bottle",
+  "title": "Translucent crystal perfume bottle",
+  "note": "Classification trace captured live from gemini-3.5-flash-lite + TypeSafe jev-1.16.0. The 5 image edits were generated once with the exact Phantomatte prompts using a multimodal image-edit model (Google AI Studio Free Tier has limit: 0 for gemini-3.1-flash-image). Clicking 'Try interactive demo' runs the real TypeScript least-squares solver live in a Web Worker.",
+  "source": "input.png",
+  "classification": {
+    "colorName": "beige",
+    "isGraphicDesign": false,
+    "isBackgroundASolidColor": false,
+    "hasTranslucidObject": true,
+    "rawArguments": {
+      "color": {
+        "justificative_for_color_name": "The background and table surface consist of a large, neutral beige area that occupies the majority of the image.",
+        "color_name": "beige"
+      },
+      "flags": {
+        "is_graphic_design": {
+          "value": false,
+          "probability": 0.22
+        },
+        "is_background_a_solid_color": {
+          "value": false,
+          "probability": 0.05
+        },
+        "has_translucid_object": {
+          "value": true,
+          "probability": 0.98
+        }
+      },
+      "rawFlags": {
+        "model": "jev-1.16.0",
+        "answers": {
+          "is_graphic_design": {
+            "type": "noul",
+            "noul": 0.22
+          },
+          "is_background_a_solid_color": {
+            "type": "noul",
+            "noul": 0.05
+          },
+          "has_translucid_object": {
+            "type": "noul",
+            "noul": 0.98
+          }
+        },
+        "usage": {
+          "input_tokens": 2096,
+          "output_tokens": 65
+        }
+      }
+    },
+    "prompt": "[color \u00b7 gemini-3.5-flash-lite]\nAnalyze the image and tell me the predominant color perceived by a human, classifying the predominant color in simple color names in English. The predominant color is the one that occupies the largest area of the image. Return the color in 'color_name' and a short explanation in 'justificative_for_color_name'.\n\n[flags \u00b7 jev-1.16.0]\nis_graphic_design: Is this image a graphic design, vector illustration, poster, logo, or digital artwork rather than a photograph?\nis_background_a_solid_color: Is the background behind the main subject a single uniform flat solid color?\nhas_translucid_object: Does the main subject contain any translucent, transparent, or semi-transparent regions such as glass, crystal, liquid, smoke, veil, frosted petals, or soft sheer edges?",
+    "model": "gemini-3.5-flash-lite + jev-1.16.0",
+    "calls": [
+      {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "call": "classify.color",
+        "usage": {
+          "inputTokens": 1164,
+          "outputTokens": 48
+        }
+      },
+      {
+        "provider": "typesafe",
+        "model": "jev-1.16.0",
+        "call": "classify.flags",
+        "usage": {
+          "inputTokens": 2096,
+          "outputTokens": 65
+        }
+      }
+    ]
+  },
+  "preWhiten": {
+    "file": "pre-whitened.png",
+    "prompt": "Remove the background and let a png checkered background remain. Consider making it realistic for objects that aren't totally opaque or translucid, be loyal to them translucidness but also keep the shadows and lighting as realistic as possible. ",
+    "model": "image-edit (pre-rendered)",
+    "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "images": 1
+    }
+  },
+  "variants": [
+    {
+      "key": "light_gray",
+      "hex": "#d8d8d8",
+      "file": "recolor-light_gray.png",
+      "prompt": "Change the background to #d8d8d8 opaque. ",
+      "model": "image-edit (pre-rendered)",
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "images": 1
+      }
+    },
+    {
+      "key": "dark_gray",
+      "hex": "#2A2A2A",
+      "file": "recolor-dark_gray.png",
+      "prompt": "Change the background to #2A2A2A opaque. ",
+      "model": "image-edit (pre-rendered)",
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "images": 1
+      }
+    },
+    {
+      "key": "green",
+      "hex": "#00b45a",
+      "file": "recolor-green.png",
+      "prompt": "Change the background to #00b45a opaque. ",
+      "model": "image-edit (pre-rendered)",
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "images": 1
+      }
+    },
+    {
+      "key": "pink",
+      "hex": "#f26fb0",
+      "file": "recolor-pink.png",
+      "prompt": "Change the background to #f26fb0 opaque. ",
+      "model": "image-edit (pre-rendered)",
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "images": 1
+      }
+    }
+  ]
+}
