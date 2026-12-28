@@ -9,6 +9,8 @@ import type {
   ColorClassifierPort,
   ImageCodecPort,
   ImageEditorPort,
+  ImageFlagsDecisionPort,
+  PredominantColorPort,
   SolvePort,
 } from "@/application/ports.ts";
 import { EventBus, type EventBusPort } from "@/events/eventBus.ts";
@@ -20,8 +22,9 @@ import { DemoColorClassifier, DemoImageEditor, type LoadedDemoBundle } from "@/a
 import { DeterministicEditor, InlineSolver, MemorySink, ScriptedClassifier } from "@/testing/fakes.ts";
 
 export interface Keys {
-  openai: string;
+  openai?: string;
   gemini: string;
+  typesafe?: string;
 }
 
 export interface ContainerOptions {
@@ -32,9 +35,12 @@ export interface ContainerOptions {
   clock?: ClockPort;
   sink?: ArtifactSinkPort;
   openaiModel?: string;
+  colorModel?: string;
+  decisionModel?: string;
   geminiModel?: string;
   demoBundle?: LoadedDemoBundle;
   demoStepDelayMs?: number;
+  fetchFn?: typeof fetch;
   /** injected for tests/UI; defaults to a real worker via import.meta.url */
   makeWorker?: () => Worker;
 }
@@ -79,24 +85,64 @@ export async function buildContainer(opts: ContainerOptions): Promise<Container>
     );
     sink = opts.sink ?? new MemorySink();
   } else {
-    if (!opts.keys?.openai || !opts.keys?.gemini) {
-      throw new Error("live provider requires both OpenAI and Gemini API keys");
+    const colorProvider = opts.settings.providers?.colorNamer ?? "gemini";
+    const decisionProvider = opts.settings.providers?.flagDecider ?? "gemini-decision";
+
+    if (!opts.keys?.gemini) {
+      throw new Error("live provider requires a Gemini API key");
     }
-    const [{ default: OpenAI }, { GoogleGenAI }, { OpenAIColorClassifier }, { GeminiImageEditor }] = await Promise.all([
-      import("openai"),
+    if (colorProvider === "openai" && !opts.keys.openai) {
+      throw new Error("OpenAI color naming requires an OpenAI API key");
+    }
+    if (decisionProvider === "typesafe-jev" && !opts.keys.typesafe) {
+      throw new Error("TypeSafe Jev flag decisions require a TypeSafe API key");
+    }
+
+    const [{ GoogleGenAI }, { GeminiImageEditor }, { CompositeImageClassifier }] = await Promise.all([
       import("@google/genai"),
-      import("@/adapters/outbound/openaiClassifier.ts"),
       import("@/adapters/outbound/geminiEditor.ts"),
+      import("@/adapters/outbound/compositeClassifier.ts"),
     ]);
-    const openaiClient = new OpenAI({ apiKey: opts.keys.openai, dangerouslyAllowBrowser: true });
     const geminiClient = new GoogleGenAI({ apiKey: opts.keys.gemini });
-    classifier = new OpenAIColorClassifier(
-      openaiClient,
-      codec,
-      opts.openaiModel ?? "gpt-5-nano",
-      opts.settings.overrides.imageDetail ?? "high",
-      retryBudget,
-    );
+
+    const colorModel =
+      opts.colorModel ??
+      opts.openaiModel ??
+      (colorProvider === "openai" ? "gpt-5-nano" : "gemini-3.5-flash-lite");
+
+    let colorNamer: PredominantColorPort;
+    if (colorProvider === "openai") {
+      const [{ default: OpenAI }, { OpenAIPredominantColor }] = await Promise.all([
+        import("openai"),
+        import("@/adapters/outbound/openaiClassifier.ts"),
+      ]);
+      const openaiClient = new OpenAI({ apiKey: opts.keys.openai!, dangerouslyAllowBrowser: true });
+      colorNamer = new OpenAIPredominantColor(
+        openaiClient,
+        codec,
+        colorModel,
+        opts.settings.overrides.imageDetail ?? "high",
+        retryBudget,
+      );
+    } else {
+      const { GeminiPredominantColor } = await import("@/adapters/outbound/geminiColorNamer.ts");
+      colorNamer = new GeminiPredominantColor(geminiClient, codec, colorModel, retryBudget);
+    }
+
+    const decisionModel =
+      opts.decisionModel ??
+      (decisionProvider === "typesafe-jev" ? "jev-1.16.0" : "gemini-decision-2");
+
+    let flagDecider: ImageFlagsDecisionPort;
+    if (decisionProvider === "typesafe-jev") {
+      const { JevFlagDecider } = await import("@/adapters/outbound/jevDecision.ts");
+      flagDecider = new JevFlagDecider(opts.keys.typesafe!, codec, decisionModel, retryBudget, opts.fetchFn);
+    } else {
+      const { GeminiDecisionFlagDecider } = await import("@/adapters/outbound/geminiDecision.ts");
+      flagDecider = new GeminiDecisionFlagDecider(opts.keys.gemini, codec, decisionModel, retryBudget, opts.fetchFn);
+    }
+
+    classifier = new CompositeImageClassifier(colorNamer, flagDecider);
     editor = new GeminiImageEditor(geminiClient, codec, opts.geminiModel ?? "gemini-3.1-flash-image", retryBudget);
     solver = new WorkerSolveClient(
       opts.makeWorker ?? (() => new Worker(new URL("../workers/solve.worker.ts", import.meta.url), { type: "module" })),

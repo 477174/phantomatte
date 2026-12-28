@@ -7,7 +7,7 @@ import { nearestResizeRgb } from "@/domain/color.ts";
 import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage, SolveOutput } from "@/domain/models.ts";
 import { decideBranch } from "@/domain/pipeline.ts";
 import * as compositing from "@/domain/compositing.ts";
-import { costOf } from "@/domain/pricing.ts";
+import { costOf, type ProviderId } from "@/domain/pricing.ts";
 import type { EventBusPort } from "@/events/eventBus.ts";
 import type { Stage } from "@/events/events.ts";
 import {
@@ -255,8 +255,14 @@ export class ExtractAlphaUseCase {
       return pinned;
     }
     this.bus.emit({ type: "ClassificationStarted", runId });
-    const res = await this.classifier.classify(image, signal);
-    this.emitUsage(runId, "openai", res.model, "classify", res.usage);
+    const res = await this.classifier.classify(image, signal, o.classification);
+    if (res.calls && res.calls.length > 0) {
+      for (const c of res.calls) {
+        this.emitUsage(runId, c.provider, c.model, c.call, c.usage);
+      }
+    } else {
+      this.emitUsage(runId, res.provider ?? "openai", res.model, "classify", res.usage);
+    }
     // apply partial pins on top of the model result
     const merged: ColorClassification = {
       colorName: o.classification?.colorName ?? res.colorName,
@@ -277,7 +283,7 @@ export class ExtractAlphaUseCase {
 
   private emitUsage(
     runId: string,
-    provider: "openai" | "gemini",
+    provider: ProviderId,
     model: string,
     call: string,
     usage?: { inputTokens: number; outputTokens: number; images?: number },

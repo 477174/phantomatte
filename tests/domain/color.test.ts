@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { srgbToLinear, linearToSrgb, hexToRgb, rgbToHex, nearestResizeRgb } from "@/domain/color.ts";
+import {
+  srgbToLinear,
+  linearToSrgb,
+  hexToRgb,
+  rgbToHex,
+  nearestResizeRgb,
+  fitDimensionsWithinPixelBounds,
+} from "@/domain/color.ts";
 
 describe("srgb<->linear", () => {
   it("round-trips within 1e-6", () => {
@@ -65,5 +72,28 @@ describe("nearestResizeRgb", () => {
     expect(Array.from(out.slice(3, 6))).toEqual([100, 0, 10]);
     expect(Array.from(out.slice(6, 9))).toEqual([0, 100, 10]);
     expect(Array.from(out.slice(9, 12))).toEqual([100, 100, 10]);
+  });
+});
+
+describe("fitDimensionsWithinPixelBounds", () => {
+  it("leaves images already within bounds unchanged", () => {
+    expect(fitDimensionsWithinPixelBounds(768, 768, 280, 1568, 78_400, 2_458_624)).toEqual({
+      width: 768,
+      height: 768,
+    });
+  });
+
+  it("upscales tiny 16x16 images to at least 280x280", () => {
+    const out = fitDimensionsWithinPixelBounds(16, 16, 280, 1568, 78_400, 2_458_624);
+    expect(out.width).toBeGreaterThanOrEqual(280);
+    expect(out.height).toBeGreaterThanOrEqual(280);
+    expect(out.width * out.height).toBeGreaterThanOrEqual(78_400);
+  });
+
+  it("downscales 4096x4096 images to at most 1568x1568", () => {
+    const out = fitDimensionsWithinPixelBounds(4096, 4096, 280, 1568, 78_400, 2_458_624);
+    expect(out.width).toBeLessThanOrEqual(1568);
+    expect(out.height).toBeLessThanOrEqual(1568);
+    expect(out.width * out.height).toBeLessThanOrEqual(2_458_624);
   });
 });

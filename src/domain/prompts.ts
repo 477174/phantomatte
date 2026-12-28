@@ -38,3 +38,44 @@ export interface PromptOverrides {
   translucidness?: string;
   developer?: string;
 }
+
+/** Focused natural-language prompt for predominant color naming (Gemini / OpenAI). */
+export const PREDOMINANT_COLOR_PROMPT =
+  "Analyze the image and tell me the predominant color perceived by a human, " +
+  "classifying the predominant color in simple color names in English. " +
+  "The predominant color is the one that occupies the largest area of the image. " +
+  "Return the color in 'color_name' and a short explanation in 'justificative_for_color_name'.";
+
+export interface FlagDecisionSpec {
+  readonly instructions: string;
+  readonly trueDescription: string;
+  readonly falseDescription: string;
+}
+
+/** Atomic yes/no (noul) questions for System-One decision models (Gemini Decision 2 / TypeSafe Jev). */
+export const FLAG_DECISION_QUESTIONS = {
+  is_graphic_design: {
+    instructions:
+      "Is this image a graphic design, vector illustration, poster, logo, or digital artwork rather than a photograph?",
+    trueDescription:
+      "Graphic design, illustration, poster, flat icon, UI graphic, or stylized digital artwork.",
+    falseDescription:
+      "Photograph of a real-world object, person, product, or natural scene.",
+  },
+  is_background_a_solid_color: {
+    instructions:
+      "Is the background behind the main subject a single uniform flat solid color?",
+    trueDescription:
+      "A single uniform flat color across the background with no texture, gradient, horizon line, or scene.",
+    falseDescription:
+      "Textured backdrop, studio tabletop, gradient, pattern, multi-color, or real-world scene background.",
+  },
+  has_translucid_object: {
+    instructions:
+      "Does the main subject contain any translucent, transparent, or semi-transparent regions such as glass, crystal, liquid, smoke, veil, frosted petals, or soft sheer edges?",
+    trueDescription:
+      "Contains glass, crystal, clear/tinted liquid, frosted/sheer material, smoke, glow, or semi-transparent parts.",
+    falseDescription:
+      "Fully opaque solid subject with solid non-translucent boundaries.",
+  },
+} as const satisfies Record<string, FlagDecisionSpec>;

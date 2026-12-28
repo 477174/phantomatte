@@ -2,6 +2,7 @@
 // All provider-facing methods accept an AbortSignal (cancellation).
 
 import type {
+  CallTokens,
   ColorClassification,
   ColorTarget,
   PreWhitenResult,
@@ -9,17 +10,72 @@ import type {
   RecolorResult,
   SolveOutput,
 } from "@/domain/models.ts";
+import type { ProviderId } from "@/domain/pricing.ts";
+
+export interface ClassificationSubCall {
+  readonly provider: ProviderId;
+  readonly model: string;
+  readonly call: string;
+  readonly usage: CallTokens;
+}
 
 export interface ClassificationResult extends ColorClassification {
-  /** raw tool arguments for the research inspector */
+  /** raw tool arguments / combined evidence for the research inspector */
   readonly rawArguments: unknown;
   readonly prompt: string;
   readonly model: string;
-  readonly usage?: { inputTokens: number; outputTokens: number; images?: number };
+  readonly provider?: ProviderId;
+  readonly usage?: CallTokens;
+  /** Optional split sub-calls (natural-language color namer + decision model). */
+  readonly calls?: ClassificationSubCall[];
+}
+
+export interface PredominantColorResult {
+  readonly colorName: string;
+  readonly justificative?: string;
+  readonly rawArguments: unknown;
+  readonly prompt: string;
+  readonly provider: "openai" | "gemini";
+  readonly model: string;
+  readonly usage?: CallTokens;
+}
+
+export interface PredominantColorPort {
+  identifyColor(image: RasterImage, signal?: AbortSignal): Promise<PredominantColorResult>;
+}
+
+export interface FlagDecision {
+  readonly value: boolean;
+  readonly probability: number;
+  readonly confidence?: number;
+}
+
+export interface ImageFlagsResult {
+  readonly isGraphicDesign: boolean;
+  readonly isBackgroundASolidColor: boolean;
+  readonly hasTranslucidObject: boolean;
+  readonly decisions: {
+    readonly is_graphic_design: FlagDecision;
+    readonly is_background_a_solid_color: FlagDecision;
+    readonly has_translucid_object: FlagDecision;
+  };
+  readonly rawResponse: unknown;
+  readonly prompt: string;
+  readonly provider: "gemini" | "typesafe";
+  readonly model: string;
+  readonly usage?: CallTokens;
+}
+
+export interface ImageFlagsDecisionPort {
+  decideFlags(image: RasterImage, signal?: AbortSignal): Promise<ImageFlagsResult>;
 }
 
 export interface ColorClassifierPort {
-  classify(image: RasterImage, signal?: AbortSignal): Promise<ClassificationResult>;
+  classify(
+    image: RasterImage,
+    signal?: AbortSignal,
+    pinned?: Partial<ColorClassification>,
+  ): Promise<ClassificationResult>;
 }
 
 export interface ImageEditorPort {

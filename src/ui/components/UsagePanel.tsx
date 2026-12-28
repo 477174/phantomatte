@@ -16,7 +16,7 @@ export function UsagePanel() {
       <div className="flex items-center gap-2">
         <span className="flex items-center gap-1.5">
           <span className="text-[10px] font-semibold uppercase tracking-wide text-primary">models & cost</span>
-          <Info text="Every OpenAI/Gemini call made this run, with its model, token usage and estimated USD cost. Image models are billed per output image; rates are estimates you can adjust in domain/pricing.ts." />
+          <Info text="Every Google Gemini, OpenAI, and TypeSafe Jev call made this run, with its model, token usage and estimated USD cost. Decision models emit zero output tokens; image models are billed per output image." />
         </span>
         <span className="ml-auto font-mono text-[11px] text-foreground">
           total <span className="text-primary">{formatUsd(total)}</span>

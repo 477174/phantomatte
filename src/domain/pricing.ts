@@ -9,10 +9,12 @@ export interface TokenUsage {
   images?: number;
 }
 
+export type ProviderId = "openai" | "gemini" | "typesafe";
+
 export interface CallUsage extends TokenUsage {
-  provider: "openai" | "gemini";
+  provider: ProviderId;
   model: string;
-  /** which pipeline call produced it, e.g. "classify" | "pre_whiten" | "recolor.green" */
+  /** which pipeline call produced it, e.g. "classify.color" | "classify.flags" | "pre_whiten" | "recolor.green" */
   call: string;
   costUsd: number;
 }
@@ -25,10 +27,16 @@ export interface Rate {
 }
 
 export const PRICING: Record<string, Rate> = {
-  // OpenAI (classifier)
+  // Natural-language predominant color namers
   "gpt-5-nano": { inputPer1M: 0.05, outputPer1M: 0.4 },
   "gpt-4o-mini": { inputPer1M: 0.15, outputPer1M: 0.6 },
-  // Gemini image edit — image models bill per output image; token cost ~0
+  "gemini-3.5-flash-lite": { inputPer1M: 0.3, outputPer1M: 2.5 },
+  "gemini-2.5-flash-lite": { inputPer1M: 0.1, outputPer1M: 0.4 },
+  // System-One decision models (zero output tokens)
+  "gemini-decision-2": { inputPer1M: 0.1, outputPer1M: 0 },
+  "jev-1.16.0": { inputPer1M: 0.042, outputPer1M: 0 },
+  "jev-latest": { inputPer1M: 0.042, outputPer1M: 0 },
+  // Gemini image editing — billed per output image
   "gemini-3.1-flash-image": { inputPer1M: 0, outputPer1M: 0, perImage: 0.039 },
   "gemini-2.5-flash-image": { inputPer1M: 0, outputPer1M: 0, perImage: 0.039 },
 };

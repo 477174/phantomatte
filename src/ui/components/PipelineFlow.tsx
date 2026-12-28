@@ -95,7 +95,7 @@ export function PipelineFlow() {
 
       <Arrow active={st.classify !== "idle"} />
 
-      <Block title="Classify" num={2} state={st.classify as never} info="OpenAI inspects the image and returns its predominant color and three flags. You may override any flag to steer the pipeline.">
+      <Block title="Classify" num={2} state={st.classify as never} info="Natural-language color naming (Gemini 3.5 Flash-Lite or OpenAI gpt-5-nano) runs in parallel with a System-One decision model (Gemini Decision 2 or TypeSafe Jev) for the three boolean flags. You may override any field.">
         <ClassifyBlock busy={busy} />
       </Block>
 
@@ -219,8 +219,63 @@ function ClassifyBlock({ busy }: { busy: boolean }) {
         )}
       </Section>
 
-      <Section label="prompt sent to the model" info="The exact instruction the classifier receives.">
-        <ReadOnlyText>{prompts.DEVELOPER_PROMPT}</ReadOnlyText>
+      <Section label="models" editable info="Choose which provider handles natural-language color naming and which System-One decision model evaluates the three boolean flags.">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="text-[10px] text-muted-foreground">color</span>
+          <div className="flex gap-1">
+            <Button
+              size="sm"
+              disabled={busy}
+              variant={settings.providers.colorNamer === "gemini" ? "default" : "outline"}
+              onClick={() => setSettings((s) => ({ ...s, providers: { ...s.providers, colorNamer: "gemini" } }))}
+            >
+              Gemini
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              variant={settings.providers.colorNamer === "openai" ? "default" : "outline"}
+              onClick={() => setSettings((s) => ({ ...s, providers: { ...s.providers, colorNamer: "openai" } }))}
+            >
+              OpenAI
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="text-[10px] text-muted-foreground">flags</span>
+          <div className="flex gap-1">
+            <Button
+              size="sm"
+              disabled={busy}
+              variant={settings.providers.flagDecider === "gemini-decision" ? "default" : "outline"}
+              onClick={() => setSettings((s) => ({ ...s, providers: { ...s.providers, flagDecider: "gemini-decision" } }))}
+            >
+              Gemini Decision 2
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              variant={settings.providers.flagDecider === "typesafe-jev" ? "default" : "outline"}
+              onClick={() => setSettings((s) => ({ ...s, providers: { ...s.providers, flagDecider: "typesafe-jev" } }))}
+            >
+              TypeSafe Jev
+            </Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section label="prompt & decision questions" info="The exact natural-language prompt for predominant color and the three atomic noul questions sent to the System-One decision model.">
+        <ReadOnlyText>
+          <span className="text-primary">color:</span> {prompts.PREDOMINANT_COLOR_PROMPT}
+        </ReadOnlyText>
+        {Object.entries(prompts.FLAG_DECISION_QUESTIONS).map(([key, q]) => (
+          <ReadOnlyText key={key}>
+            <span className="text-primary">{key}:</span> {q.instructions}
+            <div className="mt-0.5 text-[9px] opacity-80">
+              true: {q.trueDescription} · false: {q.falseDescription}
+            </div>
+          </ReadOnlyText>
+        ))}
       </Section>
     </>
   );

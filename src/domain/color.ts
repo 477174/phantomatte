@@ -55,3 +55,31 @@ export function nearestResizeRgb(
   }
   return out;
 }
+
+/** Scale dimensions proportionally so both axes lie in [minDim, maxDim] and total area lies in [minPixels, maxPixels]. */
+export function fitDimensionsWithinPixelBounds(
+  w: number,
+  h: number,
+  minDim: number,
+  maxDim: number,
+  minPixels: number,
+  maxPixels: number,
+): { width: number; height: number } {
+  const area = w * h;
+  if (w >= minDim && h >= minDim && w <= maxDim && h <= maxDim && area >= minPixels && area <= maxPixels) {
+    return { width: w, height: h };
+  }
+  const minAxis = Math.min(w, h);
+  const maxAxis = Math.max(w, h);
+  let scale = 1;
+  if (minAxis * scale < minDim) scale = Math.max(scale, minDim / minAxis);
+  if (area * scale * scale < minPixels) scale = Math.max(scale, Math.sqrt(minPixels / area));
+  if (maxAxis * scale > maxDim) scale = Math.min(scale, maxDim / maxAxis);
+  if (area * scale * scale > maxPixels) scale = Math.min(scale, Math.sqrt(maxPixels / area));
+
+  let width = Math.round(w * scale);
+  let height = Math.round(h * scale);
+  width = Math.min(maxDim, Math.max(minDim, width));
+  height = Math.min(maxDim, Math.max(minDim, height));
+  return { width, height };
+}

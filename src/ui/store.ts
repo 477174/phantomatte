@@ -50,6 +50,7 @@ export type RunPhase = "idle" | "running" | "done" | "failed" | "cancelled";
 export interface Keys {
   openai: string;
   gemini: string;
+  typesafe: string;
 }
 
 export interface StageLog {
@@ -264,19 +265,36 @@ const PERSIST_EVENTS = new Set<PipelineEvent["type"]>([
   "PipelineCancelled",
 ]);
 
+export function hasRequiredKeys(keys: Keys, settings: PipelineSettings): boolean {
+  if (!keys.gemini) return false;
+  if (settings.providers?.colorNamer === "openai" && !keys.openai) return false;
+  if (settings.providers?.flagDecider === "typesafe-jev" && !keys.typesafe) return false;
+  return true;
+}
+
 function loadKeys(): Keys {
   try {
-    return { openai: "", gemini: "", ...JSON.parse(localStorage.getItem(KEYS_LS) || "{}") };
+    return { openai: "", gemini: "", typesafe: "", ...JSON.parse(localStorage.getItem(KEYS_LS) || "{}") };
   } catch {
-    return { openai: "", gemini: "" };
+    return { openai: "", gemini: "", typesafe: "" };
   }
 }
 function loadSettings(): PipelineSettings {
+  const defaults = defaultSettings();
   try {
     const raw = localStorage.getItem(SETTINGS_LS);
-    return raw ? { ...defaultSettings(), ...JSON.parse(raw) } : defaultSettings();
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<PipelineSettings>;
+    return {
+      ...defaults,
+      ...parsed,
+      providers: {
+        ...defaults.providers,
+        ...(parsed.providers ?? {}),
+      },
+    };
   } catch {
-    return defaultSettings();
+    return defaults;
   }
 }
 
@@ -301,10 +319,13 @@ function persist(state: Pick<AppStore, "run" | "settings" | "inputImage">): void
   void saveSessionMeta(meta);
 }
 
+const initialKeys = loadKeys();
+const initialSettings = loadSettings();
+
 export const useStore = create<AppStore>((set, get) => ({
-  keys: loadKeys(),
-  hasKeys: !!(loadKeys().openai && loadKeys().gemini),
-  settings: loadSettings(),
+  keys: initialKeys,
+  hasKeys: hasRequiredKeys(initialKeys, initialSettings),
+  settings: initialSettings,
   inputImage: null,
   run: emptyRun(),
   locked: false,
@@ -312,17 +333,18 @@ export const useStore = create<AppStore>((set, get) => ({
   hydration: { status: "idle", done: 0, total: 0, current: null },
 
   setKeys: (k) => {
-    localStorage.setItem(KEYS_LS, JSON.stringify(k));
-    set({ keys: k, hasKeys: !!(k.openai && k.gemini) });
+    const normalized: Keys = { openai: k.openai ?? "", gemini: k.gemini ?? "", typesafe: k.typesafe ?? "" };
+    localStorage.setItem(KEYS_LS, JSON.stringify(normalized));
+    set({ keys: normalized, hasKeys: hasRequiredKeys(normalized, get().settings) });
   },
   clearKeys: () => {
     localStorage.removeItem(KEYS_LS);
-    set({ keys: { openai: "", gemini: "" }, hasKeys: false });
+    set({ keys: { openai: "", gemini: "", typesafe: "" }, hasKeys: false });
   },
   setSettings: (fn) => {
     const next = fn(get().settings);
     localStorage.setItem(SETTINGS_LS, JSON.stringify(next));
-    set({ settings: next });
+    set({ settings: next, hasKeys: hasRequiredKeys(get().keys, next) });
   },
   setInputImage: (img) => {
     if (get().locked) return; // cannot swap the image mid/after a run until reset

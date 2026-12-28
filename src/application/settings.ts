@@ -21,10 +21,19 @@ export interface FlowOverrides {
   retryBudget?: number; // GAP-2, default 3
 }
 
+export type ColorNamerProvider = "gemini" | "openai";
+export type DecisionProvider = "gemini-decision" | "typesafe-jev";
+
+export interface ProviderSelection {
+  colorNamer: ColorNamerProvider;
+  flagDecider: DecisionProvider;
+}
+
 export interface PipelineSettings {
   colorTargets: ColorTarget[];
   previews: { checker: boolean; blue: boolean; fitError: boolean };
   overrides: FlowOverrides;
+  providers: ProviderSelection;
   /** GAP-3: cap of runs kept in IndexedDB */
   runHistoryCap: number;
 }
@@ -34,6 +43,7 @@ export function defaultSettings(): PipelineSettings {
     colorTargets: DEFAULT_COLOR_TARGETS,
     previews: { checker: true, blue: true, fitError: true },
     overrides: { forceBranch: "auto", retryBudget: 3 },
+    providers: { colorNamer: "gemini", flagDecider: "gemini-decision" },
     runHistoryCap: 20,
   };
 }

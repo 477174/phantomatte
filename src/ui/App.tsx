@@ -98,10 +98,10 @@ export function App() {
               <Play className="h-4 w-4" /> {demoLoading ? "Loading demo…" : "Try interactive demo (no keys)"}
             </Button>
             <Button variant="outline" onClick={() => setShowKeys(true)}>
-              <KeyRound className="h-4 w-4" /> Add your OpenAI + Gemini keys
+              <KeyRound className="h-4 w-4" /> Add your API keys
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              Demo replays a real OpenAI + Gemini trace and runs the least-squares solver live in a Web Worker.
+              Demo replays a real AI trace (color naming + System-One decisions + Gemini edits) and runs the solver live in a Web Worker.
             </p>
             {demoError && <p className="text-center text-xs text-destructive">{demoError}</p>}
           </div>

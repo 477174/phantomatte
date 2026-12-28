@@ -41,9 +41,20 @@ describe("PipelineFlow — merged manager + realtime + config", () => {
     expect(screen.getByText("#00b45a")).toBeInTheDocument();
   });
 
-  it("exposes the developer + pre-whiten + chosen recolor prompts read-only", () => {
+  it("allows toggling color naming and flag decision providers", () => {
+    render(<PipelineFlow />);
+    fireEvent.click(screen.getByRole("button", { name: "OpenAI" }));
+    fireEvent.click(screen.getByRole("button", { name: "TypeSafe Jev" }));
+    expect(useStore.getState().settings.providers.colorNamer).toBe("openai");
+    expect(useStore.getState().settings.providers.flagDecider).toBe("typesafe-jev");
+  });
+
+  it("exposes the color prompt, 3 decision questions, pre-whiten, and chosen recolor prompts read-only", () => {
     render(<PipelineFlow />);
     expect(screen.getByText(/Analyze the image and tell me the predominant color/)).toBeInTheDocument();
+    expect(screen.getByText(/Is this image a graphic design/)).toBeInTheDocument();
+    expect(screen.getByText(/Is the background behind the main subject a single uniform flat solid color/)).toBeInTheDocument();
+    expect(screen.getByText(/Does the main subject contain any translucent/)).toBeInTheDocument();
     // pre-whiten prompt (resolved) is shown
     expect(screen.getByText(/Remove the background and let a png checkered/)).toBeInTheDocument();
     // before a run, no branch → design recolor template with each concrete hex substituted

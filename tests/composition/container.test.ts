@@ -26,8 +26,29 @@ describe("composition/container", () => {
     expect(result.classification.colorName).toBe("azul");
   });
 
-  it("live provider requires keys", async () => {
-    await expect(buildContainer({ provider: "live", settings: defaultSettings() })).rejects.toThrow(/keys/i);
+  it("live provider works in default Google-only mode with just a Gemini key", async () => {
+    const c = await buildContainer({
+      provider: "live",
+      keys: { gemini: "AIza-only" },
+      settings: defaultSettings(),
+    });
+    expect(c.useCase).toBeTruthy();
+  });
+
+  it("live provider validates required keys for each selected provider", async () => {
+    await expect(buildContainer({ provider: "live", settings: defaultSettings() })).rejects.toThrow(/gemini/i);
+
+    const openaiSettings = defaultSettings();
+    openaiSettings.providers.colorNamer = "openai";
+    await expect(
+      buildContainer({ provider: "live", keys: { gemini: "AIza" }, settings: openaiSettings }),
+    ).rejects.toThrow(/openai/i);
+
+    const jevSettings = defaultSettings();
+    jevSettings.providers.flagDecider = "typesafe-jev";
+    await expect(
+      buildContainer({ provider: "live", keys: { gemini: "AIza" }, settings: jevSettings }),
+    ).rejects.toThrow(/typesafe/i);
   });
 
   it("demo provider requires demoBundle", async () => {
@@ -77,7 +98,7 @@ describe("composition/container", () => {
             hasTranslucidObject: true,
             rawArguments: {},
             prompt: "p",
-            model: "gpt-5-nano",
+            model: "gemini-3.5-flash-lite + gemini-decision-2",
           },
           preWhiten: { file: "pw.png", prompt: "pw", model: "gemini-3.1-flash-image" },
           variants: [
