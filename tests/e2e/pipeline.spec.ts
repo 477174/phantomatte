@@ -110,6 +110,23 @@ test("VERIFY-1: built bundle mounts under the Pages base path", async ({ page })
   await expect(page.getByAltText("Phantomatte")).toBeVisible();
 });
 
+test("interactive demo runs end-to-end with zero API keys using real Web Worker solver", async ({ page }) => {
+  let externalCalls = 0;
+  page.on("request", (req) => {
+    if (/api\.openai\.com|generativelanguage\.googleapis\.com|api\.typesafe\.ai/.test(req.url())) {
+      externalCalls++;
+    }
+  });
+
+  await page.goto("./");
+  await page.getByRole("button", { name: /Try interactive demo \(no keys\)/i }).click();
+
+  await expect(page.getByTestId("result-canvas")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("final αPNG")).toBeVisible();
+  await expect(page.getByText(/complete . frozen until reset/i)).toBeVisible({ timeout: 15_000 });
+  expect(externalCalls).toBe(0);
+});
+
 test("full Branch B flow works with only a Gemini key (Flash-Lite + Decision 2 + Image)", async ({ page }) => {
   const counts = await mockProviders(page);
   await page.goto("./");
