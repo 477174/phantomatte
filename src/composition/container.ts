@@ -16,6 +16,7 @@ import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
 import { SystemClock } from "@/adapters/outbound/systemClock.ts";
 import { WorkerSolveClient } from "@/adapters/outbound/workerSolveClient.ts";
 import { IndexedDbSink } from "@/adapters/outbound/indexedDbSink.ts";
+import { DemoColorClassifier, DemoImageEditor, type LoadedDemoBundle } from "@/adapters/outbound/demoProvider.ts";
 import { DeterministicEditor, InlineSolver, MemorySink, ScriptedClassifier } from "@/testing/fakes.ts";
 
 export interface Keys {
@@ -24,7 +25,7 @@ export interface Keys {
 }
 
 export interface ContainerOptions {
-  provider?: "live" | "fake";
+  provider?: "live" | "fake" | "demo";
   keys?: Keys;
   settings: PipelineSettings;
   bus?: EventBusPort;
@@ -32,6 +33,8 @@ export interface ContainerOptions {
   sink?: ArtifactSinkPort;
   openaiModel?: string;
   geminiModel?: string;
+  demoBundle?: LoadedDemoBundle;
+  demoStepDelayMs?: number;
   /** injected for tests/UI; defaults to a real worker via import.meta.url */
   makeWorker?: () => Worker;
 }
@@ -63,6 +66,17 @@ export async function buildContainer(opts: ContainerOptions): Promise<Container>
     });
     editor = new DeterministicEditor();
     solver = new InlineSolver();
+    sink = opts.sink ?? new MemorySink();
+  } else if (opts.provider === "demo") {
+    if (!opts.demoBundle) {
+      throw new Error("demo provider requires a loaded demoBundle");
+    }
+    const stepDelay = opts.demoStepDelayMs ?? 0;
+    classifier = new DemoColorClassifier(opts.demoBundle, stepDelay);
+    editor = new DemoImageEditor(opts.demoBundle, stepDelay);
+    solver = new WorkerSolveClient(
+      opts.makeWorker ?? (() => new Worker(new URL("../workers/solve.worker.ts", import.meta.url), { type: "module" })),
+    );
     sink = opts.sink ?? new MemorySink();
   } else {
     if (!opts.keys?.openai || !opts.keys?.gemini) {

@@ -31,3 +31,27 @@ export function rgbToHex(r: number, g: number, b: number): string {
   const c = (v: number) => Math.round(Math.min(Math.max(v, 0), 255)).toString(16).padStart(2, "0");
   return `#${c(r)}${c(g)}${c(b)}`;
 }
+
+/** Nearest-neighbor resize of a row-major RGB uint8 buffer to (dstW, dstH). */
+export function nearestResizeRgb(
+  src: Uint8Array,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number,
+): Uint8Array {
+  if (srcW === dstW && srcH === dstH) return src;
+  const out = new Uint8Array(dstW * dstH * 3);
+  for (let y = 0; y < dstH; y++) {
+    const sy = Math.min(srcH - 1, Math.floor((y * srcH) / dstH));
+    for (let x = 0; x < dstW; x++) {
+      const sx = Math.min(srcW - 1, Math.floor((x * srcW) / dstW));
+      const si = (sy * srcW + sx) * 3;
+      const di = (y * dstW + x) * 3;
+      out[di] = src[si];
+      out[di + 1] = src[si + 1];
+      out[di + 2] = src[si + 2];
+    }
+  }
+  return out;
+}

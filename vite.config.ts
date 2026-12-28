@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 
 // GitHub Pages serves under /<repo>/. Override with VITE_BASE if needed.
-const base = process.env.VITE_BASE ?? "/predominant_recolor_project/";
+const base = process.env.VITE_BASE ?? "/phantomatte/";
 
 export default defineConfig({
   base,

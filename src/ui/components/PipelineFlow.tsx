@@ -20,7 +20,7 @@ import { Button, FieldLabel, Info, Switch } from "./primitives.tsx";
 
 function Arrow({ active }: { active: boolean }) {
   return (
-    <div className="flex shrink-0 items-center px-1" aria-hidden>
+    <div className="hidden shrink-0 items-center px-1 xl:flex" aria-hidden>
       <svg width="28" height="16" viewBox="0 0 28 16" className={active ? "text-primary" : "text-border"}>
         <line x1="0" y1="8" x2="20" y2="8" stroke="currentColor" strokeWidth="2" />
         <path d="M20 3 L27 8 L20 13 Z" fill="currentColor" />
@@ -32,7 +32,7 @@ function Arrow({ active }: { active: boolean }) {
 function Block({ title, num, info, state, children, wide }: { title: string; num: number; info: string; state: "idle" | "active" | "done"; children: ReactNode; wide?: boolean }) {
   const ring = state === "active" ? "border-primary" : state === "done" ? "border-primary/40" : "border-border";
   return (
-    <div className={`flex ${wide ? "flex-[1.9]" : "flex-1"} min-w-0 flex-col rounded-lg border ${ring} bg-card`}>
+    <div className={`flex ${wide ? "flex-[1.9]" : "flex-1"} min-h-[300px] min-w-0 flex-col rounded-lg border ${ring} bg-card xl:min-h-0`}>
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted text-[9px] text-muted-foreground">{num}</span>
         <span className="text-xs font-semibold tracking-tight">{title}</span>
@@ -88,7 +88,7 @@ export function PipelineFlow() {
   } as const;
 
   return (
-    <div className="flex h-full w-full items-stretch">
+    <div className="flex h-full w-full flex-col gap-3 xl:flex-row xl:items-stretch xl:gap-0">
       <Block title="Input" num={1} state={st.input as never} info="The image you want a transparent-background version of. Everything downstream operates on this.">
         <InputControls busy={busy} />
       </Block>

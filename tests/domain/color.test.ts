@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { srgbToLinear, linearToSrgb, hexToRgb, rgbToHex } from "@/domain/color.ts";
+import { srgbToLinear, linearToSrgb, hexToRgb, rgbToHex, nearestResizeRgb } from "@/domain/color.ts";
 
 describe("srgb<->linear", () => {
   it("round-trips within 1e-6", () => {
@@ -24,5 +24,46 @@ describe("hex<->rgb", () => {
     expect(hexToRgb("f26fb0")).toEqual([242, 111, 176]);
     expect(rgbToHex(0, 180, 90)).toBe("#00b45a");
     expect(rgbToHex(216, 214, 215)).toBe("#d8d6d7");
+  });
+});
+
+describe("nearestResizeRgb", () => {
+  it("returns the same buffer reference when dimensions already match", () => {
+    const src = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(nearestResizeRgb(src, 2, 2, 2, 2)).toBe(src);
+  });
+
+  it("upscales 2x2 to 4x4 preserving each quadrant color", () => {
+    const src = new Uint8Array([
+      255, 0, 0,   0, 255, 0,
+      0, 0, 255,   255, 255, 0,
+    ]);
+    const out = nearestResizeRgb(src, 2, 2, 4, 4);
+    expect(out.length).toBe(4 * 4 * 3);
+    const px = (x: number, y: number) => Array.from(out.slice((y * 4 + x) * 3, (y * 4 + x) * 3 + 3));
+    expect(px(0, 0)).toEqual([255, 0, 0]);
+    expect(px(1, 1)).toEqual([255, 0, 0]);
+    expect(px(2, 0)).toEqual([0, 255, 0]);
+    expect(px(3, 1)).toEqual([0, 255, 0]);
+    expect(px(0, 2)).toEqual([0, 0, 255]);
+    expect(px(3, 3)).toEqual([255, 255, 0]);
+  });
+
+  it("downscales 4x4 to 2x2 cleanly", () => {
+    const src = new Uint8Array(4 * 4 * 3);
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        const i = (y * 4 + x) * 3;
+        src[i] = x * 50;
+        src[i + 1] = y * 50;
+        src[i + 2] = 10;
+      }
+    }
+    const out = nearestResizeRgb(src, 4, 4, 2, 2);
+    expect(out.length).toBe(2 * 2 * 3);
+    expect(Array.from(out.slice(0, 3))).toEqual([0, 0, 10]);
+    expect(Array.from(out.slice(3, 6))).toEqual([100, 0, 10]);
+    expect(Array.from(out.slice(6, 9))).toEqual([0, 100, 10]);
+    expect(Array.from(out.slice(9, 12))).toEqual([100, 100, 10]);
   });
 });

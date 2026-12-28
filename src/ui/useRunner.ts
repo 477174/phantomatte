@@ -4,6 +4,8 @@ import { useCallback, useRef } from "react";
 import { buildContainer } from "@/composition/container.ts";
 import { EventBus } from "@/events/eventBus.ts";
 import { CanvasCodec } from "@/adapters/outbound/canvasCodec.ts";
+import { loadDemoBundle } from "@/adapters/outbound/demoProvider.ts";
+import { defaultSettings } from "@/application/settings.ts";
 import { useStore, subscribeBus, materializeRaster } from "@/ui/store.ts";
 import type { ResumeState } from "@/application/extractAlphaUseCase.ts";
 import type { RasterImage } from "@/domain/models.ts";
@@ -79,11 +81,46 @@ export function useRunner() {
     }
   }, []);
 
+  const runDemo = useCallback(async () => {
+    if (useStore.getState().run.running) return;
+    if (useStore.getState().locked) {
+      await useStore.getState().resetRun();
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let unsub: (() => void) | null = null;
+
+    try {
+      const bundle = await loadDemoBundle(import.meta.env.BASE_URL, new CanvasCodec(), controller.signal);
+      useStore.getState().setInputImage(bundle.input);
+      useStore.getState().startRun();
+
+      const bus = new EventBus();
+      unsub = subscribeBus(bus);
+      const { useCase } = await buildContainer({
+        provider: "demo",
+        demoBundle: bundle,
+        demoStepDelayMs: 150,
+        settings: defaultSettings(),
+        bus,
+        makeWorker: () => new Worker(new URL("../workers/solve.worker.ts", import.meta.url), { type: "module" }),
+      });
+      await useCase.execute(bundle.input, controller.signal);
+    } catch (err) {
+      // If bundle loading failed before startRun(), bubble up so the UI can show the error.
+      if (!unsub) throw err;
+    } finally {
+      unsub?.();
+      abortRef.current = null;
+    }
+  }, []);
+
   const run = useCallback(() => start("run"), [start]);
   const resume = useCallback(() => start("resume"), [start]);
   const cancel = useCallback(() => abortRef.current?.abort(), []);
 
-  return { run, resume, cancel };
+  return { run, resume, cancel, runDemo };
 }
 
 /** Decode an uploaded file into a RasterImage via the canvas codec. */

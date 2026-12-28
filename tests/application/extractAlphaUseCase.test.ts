@@ -215,4 +215,28 @@ describe("ExtractAlphaUseCase", () => {
     await expect(uc.execute(truthRaster())).rejects.toThrow();
     expect(events.some((e) => e.type === "PipelineFailed")).toBe(true);
   });
+
+  it("aligns mismatched variant dimensions to the first variant before solving", async () => {
+    const base = new DeterministicEditor();
+    let call = 0;
+    const editor: ImageEditorPort = {
+      preWhiten: base.preWhiten.bind(base),
+      recolor: async (img, opts, signal) => {
+        call++;
+        const res = await base.recolor(img, opts, signal);
+        if (call === 2) {
+          const w = 22, h = 20;
+          const data = new Uint8Array(w * h * 3).fill(180);
+          return { ...res, image: { width: w, height: h, channels: 3, data } };
+        }
+        return res;
+      },
+    };
+    const { uc } = wire(defaultSettings(), clf({ isGraphicDesign: true, isBackgroundASolidColor: false }), editor);
+    const out = await uc.execute(truthRaster(24, 24));
+    expect(out.rgba.width).toBe(24);
+    expect(out.rgba.height).toBe(24);
+    expect(out.alpha.width).toBe(24);
+    expect(out.alpha.height).toBe(24);
+  });
 });

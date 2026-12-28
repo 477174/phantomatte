@@ -25,7 +25,7 @@ export function ControlBar() {
   }
 
   return (
-    <div className="relative flex items-center gap-3 border-t border-border bg-card px-4 py-1.5">
+    <div className="relative flex flex-wrap items-center gap-3 border-t border-border bg-card px-4 py-1.5">
       <div className="brand-rule pointer-events-none absolute inset-x-0 top-0 h-px opacity-70" aria-hidden />
       {/* Run is ONLY available in idle. While running → Cancel. When settled the
           run is frozen — the only action is Reset, which clears the session and

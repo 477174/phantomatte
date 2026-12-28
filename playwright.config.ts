@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 // e2e runs against the built bundle served under the Pages base (VERIFY-1) OR
 // the dev server. Default: preview the production build at the configured base.
-const BASE = process.env.E2E_BASE ?? "/predominant_recolor_project/";
+const BASE = process.env.E2E_BASE ?? "/phantomatte/";
 const PORT = 4173;
 
 export default defineConfig({

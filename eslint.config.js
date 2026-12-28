@@ -5,7 +5,7 @@ import tsparser from "@typescript-eslint/parser";
 import importPlugin from "eslint-plugin-import";
 
 export default [
-  { ignores: ["dist/**", "node_modules/**", "playwright-report/**", "src/phantomatte/**", "tests/**/*.py"] },
+  { ignores: ["dist/**", "node_modules/**", "playwright-report/**", ".venv/**"] },
   js.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],

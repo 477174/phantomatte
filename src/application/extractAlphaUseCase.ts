@@ -3,6 +3,7 @@
 // with events, flow-builder overrides, and cancellation.
 
 import { CancelledError } from "@/domain/errors.ts";
+import { nearestResizeRgb } from "@/domain/color.ts";
 import type { ColorClassification, ColorTarget, ExtractionResult, RasterImage, SolveOutput } from "@/domain/models.ts";
 import { decideBranch } from "@/domain/pipeline.ts";
 import * as compositing from "@/domain/compositing.ts";
@@ -155,8 +156,13 @@ export class ExtractAlphaUseCase {
       // 5. solve (worker)
       check("solve");
       this.bus.emit({ type: "SolveStarted", runId });
-      const bands = variants.map((v) => toRgbBands(v));
       const { width, height } = variants[0];
+      const bands = variants.map((v) => {
+        const rgb = toRgbBands(v);
+        return v.width === width && v.height === height
+          ? rgb
+          : nearestResizeRgb(rgb, v.width, v.height, width, height);
+      });
       const solved = await this.solver.solve(
         bands,
         width,

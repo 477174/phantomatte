@@ -29,4 +29,71 @@ describe("composition/container", () => {
   it("live provider requires keys", async () => {
     await expect(buildContainer({ provider: "live", settings: defaultSettings() })).rejects.toThrow(/keys/i);
   });
+
+  it("demo provider requires demoBundle", async () => {
+    await expect(buildContainer({ provider: "demo", settings: defaultSettings() })).rejects.toThrow(/demoBundle/i);
+  });
+
+  it("demo provider wires demo adapters with a worker factory", async () => {
+    const t = truth();
+    const mkWorker = () => {
+      const w = {
+        onmessage: null as ((ev: MessageEvent) => void) | null,
+        onerror: null as ((ev: ErrorEvent) => void) | null,
+        postMessage() {
+          queueMicrotask(() => {
+            w.onmessage?.({
+              data: {
+                type: "done",
+                output: {
+                  rgba8: new Uint8Array(24 * 24 * 4),
+                  alpha: new Uint8Array(24 * 24),
+                  residual: new Float64Array(24 * 24),
+                  width: 24,
+                  height: 24,
+                  estimatedBackgrounds: { light_gray: [216, 216, 216] },
+                },
+              },
+            } as MessageEvent);
+          });
+        },
+        terminate() {},
+      };
+      return w as unknown as Worker;
+    };
+    const { useCase } = await buildContainer({
+      provider: "demo",
+      settings: defaultSettings(),
+      makeWorker: mkWorker,
+      demoBundle: {
+        manifest: {
+          id: "t",
+          title: "Test",
+          source: "input.png",
+          classification: {
+            colorName: "amber",
+            isGraphicDesign: false,
+            isBackgroundASolidColor: false,
+            hasTranslucidObject: true,
+            rawArguments: {},
+            prompt: "p",
+            model: "gpt-5-nano",
+          },
+          preWhiten: { file: "pw.png", prompt: "pw", model: "gemini-3.1-flash-image" },
+          variants: [
+            { key: "light_gray", hex: "#d8d8d8", file: "lg.png", prompt: "p", model: "gemini-3.1-flash-image" },
+            { key: "dark_gray", hex: "#2A2A2A", file: "dg.png", prompt: "p", model: "gemini-3.1-flash-image" },
+            { key: "green", hex: "#00b45a", file: "g.png", prompt: "p", model: "gemini-3.1-flash-image" },
+            { key: "pink", hex: "#f26fb0", file: "pk.png", prompt: "p", model: "gemini-3.1-flash-image" },
+          ],
+        },
+        input: t,
+        preWhiten: t,
+        variants: { light_gray: t, dark_gray: t, green: t, pink: t },
+      },
+    });
+    const out = await useCase.execute(t);
+    expect(out.classification.colorName).toBe("amber");
+    expect(out.rgba.width).toBe(24);
+  });
 });
