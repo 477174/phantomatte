@@ -51,7 +51,7 @@ export class GeminiDecisionFlagDecider implements ImageFlagsDecisionPort {
     private readonly codec: ImageCodecPort,
     private readonly model = "gemini-decision-2",
     private readonly retryBudget = 3,
-    private readonly fetchFn: typeof fetch = fetch,
+    private readonly fetchFn: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {}
 
   async decideFlags(image: RasterImage, signal?: AbortSignal): Promise<ImageFlagsResult> {
@@ -90,9 +90,10 @@ export class GeminiDecisionFlagDecider implements ImageFlagsDecisionPort {
         },
       };
 
+      const doFetch = this.fetchFn;
       data = await withRetry(
         async () => {
-          const res = await this.fetchFn(GEMINI_DECISIONS_ENDPOINT, {
+          const res = await doFetch(GEMINI_DECISIONS_ENDPOINT, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",

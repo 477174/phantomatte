@@ -82,7 +82,7 @@ export class JevFlagDecider implements ImageFlagsDecisionPort {
     private readonly codec: ImageCodecPort,
     private readonly model = "jev-1.16.0",
     private readonly retryBudget = 3,
-    private readonly fetchFn: typeof fetch = fetch,
+    private readonly fetchFn: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {}
 
   async decideFlags(image: RasterImage, signal?: AbortSignal): Promise<ImageFlagsResult> {
@@ -125,9 +125,10 @@ export class JevFlagDecider implements ImageFlagsDecisionPort {
         },
       };
 
+      const doFetch = this.fetchFn;
       data = await withRetry(
         async () => {
-          const res = await this.fetchFn(TYPESAFE_SYSTEMONE_ENDPOINT, {
+          const res = await doFetch(TYPESAFE_SYSTEMONE_ENDPOINT, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
