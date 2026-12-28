@@ -20,14 +20,14 @@
 
 | 1. Input (opaque scene) | 2. Four solid recolors | 3. Solved RGBA on checker |
 | :---: | :---: | :---: |
-| <img src="docs/assets/input.png" width="260" alt="Input crystal bottle" /> | <img src="docs/assets/recolors-grid.png" width="260" alt="Four target backgrounds" /> | <img src="docs/assets/result-checker.png" width="260" alt="Final matte over checkerboard" /> |
+| <img src="docs/assets/input.png" width="260" alt="Input ribbed crystal glass in cluttered room" /> | <img src="docs/assets/recolors-grid.png" width="260" alt="Four target backgrounds" /> | <img src="docs/assets/result-checker.png" width="260" alt="Final matte over checkerboard" /> |
 
 | 4. Continuous alpha matte | 5. Per-pixel fit-error residual |
 | :---: | :---: |
 | <img src="docs/assets/alpha-matte.png" width="260" alt="Extracted alpha matte" /> | <img src="docs/assets/fit-error.png" width="260" alt="Per-pixel fit error map" /> |
 
 *Recovered backgrounds by the pure TypeScript solver vs. requested targets:*
-`#d8d8d8` → `[218, 218, 218]` · `#2A2A2A` → `[44, 44, 43]` · `#00b45a` → `[0, 176, 86]` · `#f26fb0` → `[244, 110, 174]`
+`#d8d8d8` → `[218, 218, 218]` · `#2A2A2A` → `[43, 43, 43]` · `#00b45a` → `[0, 176, 86]` · `#f26fb0` → `[244, 110, 174]`
 
 *(Demo transparency: the classification trace was captured live from `gemini-3.5-flash-lite` + TypeSafe `jev-1.16.0` — see `public/demo/manifest.json`. Because Google AI Studio's Free Tier sets `limit: 0` on `gemini-3.1-flash-image`, the 5 image edits were pre-rendered once with Phantomatte's exact prompt templates using a multimodal image-edit model.)*
 
@@ -85,13 +85,13 @@ src/
 
 Domain purity and off-main-thread hydration invariants are enforced automatically by ESLint rules and architecture tests (`tests/architecture/boundaries.test.ts` and `tests/architecture/hydrationOffThread.test.ts`).
 
-### Live Verification Snapshot (Crystal Bottle Input)
+### Live Verification Snapshot (Ribbed Crystal Glass Input)
 
 | Stage / Model | Latency | Output | Tokens |
 | :--- | :---: | :--- | :---: |
-| `gemini-3.5-flash-lite` (color naming) | `1294 ms` | `"beige"` | `1164 in / 45 out` |
-| `gemini-decision-2` (System-One flags) | `842 ms` | `design: false (0.10)` · `solid: false (0.01)` · `translucid: true (0.99)` | `853 in / 0 out` |
-| `jev-1.16.0` (TypeSafe System-One flags) | `312 ms` | `design: false (0.22)` · `solid: false (0.06)` · `translucid: true (0.97)` | `2096 in / 65 out` *(output billed $0)* |
+| `gemini-3.5-flash-lite` (color naming) | `2062 ms` | `"gray"` | `1164 in / 62 out` |
+| `gemini-decision-2` (System-One flags) | `820 ms` | `design: false (0.01)` · `solid: false (0.005)` · `translucid: true (0.99)` | `853 in / 0 out` |
+| `jev-1.16.0` (TypeSafe System-One flags) | `284 ms` | `design: false (0.13)` · `solid: false (0.04)` · `translucid: true (0.98)` | `2096 in / 65 out` *(output billed $0)* |
 
 > **Jev image constraint:** TypeSafe Jev rejects images outside `280×280`–`1568×1568` (`78,400–2,458,624` px). `JevFlagDecider` automatically normalizes out-of-range inputs with `fitDimensionsWithinPixelBounds` before encoding.
 

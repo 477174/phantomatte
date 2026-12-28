@@ -1,22 +1,22 @@
 {
-  "id": "crystal-perfume-bottle",
-  "title": "Translucent crystal perfume bottle",
+  "id": "ribbed-cocktail-glass",
+  "title": "Ribbed crystal glass on cluttered tabletop",
   "note": "Classification trace captured live from gemini-3.5-flash-lite + TypeSafe jev-1.16.0. The 5 image edits were generated once with the exact Phantomatte prompts using a multimodal image-edit model (Google AI Studio Free Tier has limit: 0 for gemini-3.1-flash-image). Clicking 'Try interactive demo' runs the real TypeScript least-squares solver live in a Web Worker.",
   "source": "input.png",
   "classification": {
-    "colorName": "beige",
+    "colorName": "brown",
     "isGraphicDesign": false,
     "isBackgroundASolidColor": false,
     "hasTranslucidObject": true,
     "rawArguments": {
       "color": {
-        "justificative_for_color_name": "The background and table surface consist of a large, neutral beige area that occupies the majority of the image.",
-        "color_name": "beige"
+        "justificative_for_color_name": "Brown is the predominant color due to the large wooden table surface that occupies the lower half and foreground of the image.",
+        "color_name": "brown"
       },
       "flags": {
         "is_graphic_design": {
           "value": false,
-          "probability": 0.22
+          "probability": 0.12
         },
         "is_background_a_solid_color": {
           "value": false,
@@ -24,7 +24,7 @@
         },
         "has_translucid_object": {
           "value": true,
-          "probability": 0.98
+          "probability": 0.97
         }
       },
       "rawFlags": {
@@ -32,7 +32,7 @@
         "answers": {
           "is_graphic_design": {
             "type": "noul",
-            "noul": 0.22
+            "noul": 0.12
           },
           "is_background_a_solid_color": {
             "type": "noul",
@@ -40,7 +40,7 @@
           },
           "has_translucid_object": {
             "type": "noul",
-            "noul": 0.98
+            "noul": 0.97
           }
         },
         "usage": {
@@ -58,7 +58,7 @@
         "call": "classify.color",
         "usage": {
           "inputTokens": 1164,
-          "outputTokens": 48
+          "outputTokens": 50
         }
       },
       {
