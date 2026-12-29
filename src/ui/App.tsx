@@ -42,7 +42,7 @@ export function App() {
     <div className="flex min-h-screen w-full flex-col xl:h-screen xl:overflow-hidden">
       <header className="relative flex shrink-0 flex-wrap items-start justify-between gap-4 border-b border-border bg-card/40 px-4 py-4 sm:px-7 sm:py-5">
         <div className="flex flex-col items-start gap-1.5">
-          <img src={`${import.meta.env.BASE_URL}phantomatte_logo.webp`} alt="Phantomatte" width={5665} height={1656} className="block h-12 w-auto max-w-full self-start drop-shadow-[0_3px_14px_rgba(59,169,221,0.3)] sm:h-[4.5rem] sm:max-w-none" />
+          <img src={`${import.meta.env.BASE_URL}phantomatte_logo.svg`} alt="Phantomatte" width={4158} height={1287} className="block h-12 w-auto max-w-full self-start drop-shadow-[0_3px_14px_rgba(59,169,221,0.3)] sm:h-[4.5rem] sm:max-w-none" />
           <span className="pl-1 text-[13px] text-muted-foreground">
             AI alpha-matte research · frontend-only · BYOK
           </span>

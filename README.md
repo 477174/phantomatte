@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/phantomatte_logo.webp" alt="Phantomatte" width="420" />
+  <img src="public/phantomatte_logo.svg" alt="Phantomatte" width="420" />
 </p>
 
 <p align="center">
